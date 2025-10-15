@@ -3,9 +3,6 @@
   "version": "1.2.1",
   "private": true,
   "type": "module",
-  "description": "고정된 레이아웃 구조의 PDF 뷰어 및 서식화 작성 애플리케이션",
-  "author": "PDF Formatter Team",
-  "license": "MIT",
   "scripts": {
     "dev": "vite --mode development",
     "dev_test:run": "vite --mode dev",
