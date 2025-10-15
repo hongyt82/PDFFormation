@@ -12,7 +12,10 @@ import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { ErrorDialog } from './components/common/ErrorDialog';
 import { globalErrorHandler } from './utils/errorHandler';
 import { getPageTitle } from './constants/pageTitles';
+import { ROUTES } from './constants/routes';
 import { useEffect } from 'react';
+import { RouteGuard } from './components/common/RouteGuard.tsx';
+import { customRouteGuardConfig } from './constants/routeGuardConfig.ts';
 
 /**
  * 동적 타이틀 설정 컴포넌트
@@ -41,11 +44,12 @@ export default function App() {
     <ErrorBoundary>
       <Router>
         <DynamicTitle />
+        <RouteGuard config={customRouteGuardConfig} />
         <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/home" element={<HomePage />} />
-          <Route path="/e-link/editor" element={<EditorPage />} />
-          <Route path="/e-link/viewer" element={<ViewerPage />} />
+          <Route path={ROUTES.ROOT} element={<HomePage />} />
+          <Route path={ROUTES.HOME} element={<HomePage />} />
+          <Route path={ROUTES.EDITOR} element={<EditorPage />} />
+          <Route path={ROUTES.VIEWER} element={<ViewerPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
 

@@ -6,6 +6,9 @@
 /**
  * 페이지 타이틀 매핑
  */
+
+import { ROUTES } from './routes';
+
 export const PAGE_TITLES = {
   /** 루트 경로 */
   ROOT: 'PDF System',
@@ -30,13 +33,13 @@ export const PAGE_TITLES = {
  */
 export function getPageTitle(pathname: string): string {
   switch (pathname) {
-    case '/e-link/editor':
+    case ROUTES.EDITOR:
       return PAGE_TITLES.EDITOR;
-    case '/e-link/viewer':
+    case ROUTES.VIEWER:
       return PAGE_TITLES.VIEWER;
-    case '/home':
+    case ROUTES.HOME:
       return PAGE_TITLES.HOME;
-    case '/':
+    case ROUTES.ROOT:
       return PAGE_TITLES.ROOT;
     default:
       return PAGE_TITLES.DEFAULT;
