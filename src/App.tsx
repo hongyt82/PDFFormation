@@ -11,6 +11,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { ErrorDialog } from './components/common/ErrorDialog';
 import { globalErrorHandler } from './utils/errorHandler';
+import { getPageTitle } from './constants/pageTitles';
 import { useEffect } from 'react';
 
 /**
@@ -20,21 +21,6 @@ function DynamicTitle() {
   const location = useLocation();
 
   useEffect(() => {
-    const getPageTitle = (pathname: string): string => {
-      switch (pathname) {
-        case '/e-link/editor':
-          return 'PDF Formatter';
-        case '/e-link/viewer':
-          return 'PDF Viewer';
-        case '/home':
-          return 'Home';
-        case '/':
-          return 'PDF System';
-        default:
-          return 'PDF System';
-      }
-    };
-
     const title = getPageTitle(location.pathname);
     document.title = title;
   }, [location.pathname]);
