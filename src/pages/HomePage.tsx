@@ -288,6 +288,16 @@ export function HomePage() {
             </div>
           </div>
         )}
+
+        {/* 하단 API 테스트 페이지 이동 버튼 */}
+        <div className="pt-8">
+          <Button
+            onClick={() => navigate('/api-test')}
+            className="bg-yellow-300 hover:bg-white-900"
+          >
+            API Test Page 이동
+          </Button>
+        </div>
       </div>
     </div>
   );

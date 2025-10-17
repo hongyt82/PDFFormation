@@ -7,6 +7,7 @@ export const ROUTES = {
   HOME: '/home',
   EDITOR: '/e-link/editor',
   VIEWER: '/e-link/viewer',
+  API_TEST: '/api-test',
 } as const;
 
 export type RoutePath = (typeof ROUTES)[keyof typeof ROUTES];

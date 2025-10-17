@@ -289,6 +289,72 @@ export const IS_DEV = import.meta.env.DEV;
 export const IS_PROD = import.meta.env.PROD;
 
 /**
+ * 정규화된 앱 모드 문자열
+ * - development → dev
+ * - production → production
+ * - 그 외 → import.meta.env.MODE 그대로
+ */
+export const APP_MODE =
+  import.meta.env.MODE === 'development'
+    ? 'dev'
+    : import.meta.env.MODE === 'production'
+      ? 'production'
+      : (import.meta.env.MODE as string);
+
+/**
+ * 현재 브라우저가 접속 중인 서버 origin (예: http://localhost:4000)
+ */
+export function getCurrentOrigin(): string {
+  if (typeof window !== 'undefined' && window.location) {
+    return window.location.origin;
+  }
+  return '';
+}
+
+/**
+ * 외부 시스템에 공유/리다이렉트 등에 사용할 수 있는 외부 공개 URL
+ * - .env의 VITE_OUT_MAIN_URL을 그대로 반환
+ */
+export function getExternalPublicUrl(): string | undefined {
+  return import.meta.env.VITE_OUT_MAIN_URL as string | undefined;
+}
+
+// ============================================
+// API 엔드포인트 및 프록시 플래그
+// ============================================
+
+/**
+ * 레거시 .do 프록시 사용 여부 (개발 환경용)
+ */
+export function getProxyDotDoEnabled(): boolean {
+  const raw = import.meta.env.VITE_PROXY_DOT_DO as string | undefined;
+  return typeof raw === 'string' && raw.toLowerCase() === 'true';
+}
+
+/**
+ * 일반 API 베이스 URL (.env의 VITE_API_URL)
+ */
+export function getApiBaseUrl(): string | undefined {
+  return import.meta.env.VITE_API_URL as string | undefined;
+}
+
+/**
+ * 레거시 API 베이스 URL (.env의 VITE_API_LEGACY_URL)
+ */
+export function getLegacyApiBaseUrl(): string | undefined {
+  return import.meta.env.VITE_API_LEGACY_URL as string | undefined;
+}
+
+/**
+ * 실제로 사용할 API 베이스 URL 반환
+ * - VITE_PROXY_DOT_DO === true 이면 레거시 URL 우선
+ * - 아니면 일반 URL 사용
+ */
+export function getEffectiveApiBaseUrl(): string | undefined {
+  return getProxyDotDoEnabled() ? getLegacyApiBaseUrl() : getApiBaseUrl();
+}
+
+/**
  * 디버그 로그 활성화
  */
 export const ENABLE_DEBUG_LOG = IS_DEV;
