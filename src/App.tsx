@@ -76,7 +76,7 @@ export default function App() {
         <RouteGuard config={customRouteGuardConfig} />
         <Routes>
           <Route path={ROUTES.ROOT} element={<HomePage />} />
-          <Route path={ROUTES.HOME} element={<HomePage />} />
+          {IS_DEV && <Route path={ROUTES.HOME} element={<HomePage />} />}
           <Route path={ROUTES.EDITOR} element={<EditorPage />} />
           <Route path={ROUTES.VIEWER} element={<ViewerPage />} />
           {IS_DEV && <Route path={ROUTES.API_TEST} element={<ApiTestPage />} />}
