@@ -5,8 +5,8 @@
 export const ROUTES = {
   ROOT: '/',
   HOME: '/home',
-  EDITOR: '/e-link/editor',
-  VIEWER: '/e-link/viewer',
+  EDITOR: '/e-link-v2/editor',
+  VIEWER: '/e-link-v2/viewer',
   API_TEST: '/api-test',
 } as const;
 
