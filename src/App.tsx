@@ -21,6 +21,7 @@ import {
   getProxyDotDoEnabled,
   IS_DEV,
   getEffectiveApiBaseUrl,
+  APP_MODE_DETAIL_INFO,
 } from './constants/config';
 import { ROUTES } from './constants/routes';
 import { useEffect } from 'react';
@@ -60,7 +61,11 @@ export default function App() {
       'PROXY_DOT_DO =',
       getProxyDotDoEnabled(),
       'API_EFFECTIVE =',
-      getEffectiveApiBaseUrl()
+      getEffectiveApiBaseUrl(),
+      'IS_DEV=',
+      IS_DEV,
+      'APP_MODE_DETAIL_INFO=',
+      APP_MODE_DETAIL_INFO
     );
   }, []);
 

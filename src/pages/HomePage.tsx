@@ -3,6 +3,15 @@ import { Button } from '../components/ui/button';
 import { FileEdit, Eye, Bug } from 'lucide-react';
 import { useErrorStore } from '../stores/errorStore';
 import { triggerError } from '../utils/errorHandler';
+import {
+  IS_DEV,
+  getCurrentOrigin,
+  APP_MODE,
+  getExternalPublicUrl,
+  getProxyDotDoEnabled,
+  getEffectiveApiBaseUrl,
+  APP_MODE_DETAIL_INFO,
+} from '../constants/config';
 
 export function HomePage() {
   const navigate = useNavigate();
@@ -114,7 +123,45 @@ export function HomePage() {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
       <div className="text-center space-y-8 p-8">
         <div>
-          <h1 className="text-5xl mb-4">PDF E-Link System</h1>
+          <div className="flex items-start justify-center gap-4">
+            <h1 className="text-5xl mb-4">PDF E-Link System</h1>
+            <div className="mt-1 bg-white/80 border border-gray-200 rounded-md p-3 shadow-sm text-left">
+              <div className="text-xs text-gray-700 leading-5">
+                <div>
+                  <span className="font-semibold">
+                    Origin (접속 중인 서버) :
+                  </span>{' '}
+                  {getCurrentOrigin()}
+                </div>
+                <div>
+                  <span className="font-semibold">APP_Mode (DEV / PROD) :</span>{' '}
+                  {APP_MODE}
+                </div>
+                <div>
+                  <span className="font-semibold">APP_Mode_Detail_Info :</span>{' '}
+                  {APP_MODE_DETAIL_INFO}
+                </div>
+                <div>
+                  <span className="font-semibold">
+                    OUT_URL (외부 호출 주소 URL):
+                  </span>{' '}
+                  {getExternalPublicUrl() ?? '(not set)'}
+                </div>
+                <div>
+                  <span className="font-semibold">
+                    PROXY_DOT_DO (레거시 API 유형 사용):
+                  </span>{' '}
+                  {String(getProxyDotDoEnabled())}
+                </div>
+                <div>
+                  <span className="font-semibold">
+                    API_EFFECTIVE (API 상위 Root URL):
+                  </span>{' '}
+                  {getEffectiveApiBaseUrl() ?? '(not set)'}
+                </div>
+              </div>
+            </div>
+          </div>
           <p className="text-gray-600">서식화 편집기와 뷰어를 선택하세요</p>
         </div>
 
@@ -157,7 +204,7 @@ export function HomePage() {
         </div>
 
         {/* ErrorDialog 테스트 섹션 (개발 모드에서만 표시) */}
-        {process.env.NODE_ENV === 'development' && (
+        {IS_DEV && (
           <div className="mt-12 space-y-6">
             {/* 기본 ErrorDialog 테스트 */}
             <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6">

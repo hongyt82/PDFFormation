@@ -281,12 +281,20 @@ export const BUILD_INFO = {
 /**
  * 개발 모드 여부
  */
-export const IS_DEV = import.meta.env.DEV;
+export const IS_DEV =
+  import.meta.env.MODE === 'development' ||
+  import.meta.env.MODE === 'localdev' ||
+  import.meta.env.MODE === 'dev';
 
 /**
  * 프로덕션 모드 여부
  */
 export const IS_PROD = import.meta.env.PROD;
+
+/**
+ * 모드 상세
+ */
+export const APP_MODE_DETAIL_INFO = import.meta.env.MODE;
 
 /**
  * 정규화된 앱 모드 문자열
@@ -295,7 +303,9 @@ export const IS_PROD = import.meta.env.PROD;
  * - 그 외 → import.meta.env.MODE 그대로
  */
 export const APP_MODE =
-  import.meta.env.MODE === 'development'
+  import.meta.env.MODE === 'development' ||
+  import.meta.env.MODE === 'localdev' ||
+  import.meta.env.MODE === 'dev'
     ? 'dev'
     : import.meta.env.MODE === 'production'
       ? 'production'
