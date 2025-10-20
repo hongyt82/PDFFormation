@@ -101,6 +101,27 @@ export default defineConfig(({ mode }) => {
     }
     return {
         plugins: [react(), tailwindcss()],
+        // Edge 브라우저 호환성을 위한 빌드 설정
+        build: {
+            // Edge 79+ (Chromium 기반) 지원을 위한 타겟 설정
+            target: ['edge79', 'chrome79', 'firefox72', 'safari13'],
+            // 소스맵 생성 (개발 시 디버깅용)
+            sourcemap: mode === 'development',
+            // 청크 크기 경고 임계값
+            chunkSizeWarningLimit: 1000,
+            // 롤업 옵션
+            rollupOptions: {
+                output: {
+                    // 청크 분할 최적화
+                    manualChunks: {
+                        vendor: ['react', 'react-dom'],
+                        router: ['react-router-dom'],
+                        ui: ['@radix-ui/react-dialog', '@radix-ui/react-dropdown-menu'],
+                        pdf: ['pdf-lib', 'pdfjs-dist']
+                    }
+                }
+            }
+        },
         server: {
             host: bindHost,
             port: port || 5173,
