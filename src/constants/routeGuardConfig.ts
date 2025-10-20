@@ -1,5 +1,6 @@
 import type { RouteGuardConfig } from '../components/common/RouteGuard';
 import { ROUTES } from './routes';
+import { IS_DEV } from './config.ts';
 
 /**
  * 전역 가드 활성화 플래그 (true 시 guards 로직 활성화)
@@ -12,7 +13,7 @@ export const ROUTE_GUARDS_ENABLED = false;
  * 프로젝트별 경로 제어 로직을 중앙에서 관리
  */
 export const customRouteGuardConfig: RouteGuardConfig = {
-  debug: process.env.NODE_ENV === 'development',
+  debug: IS_DEV,
 
   /**
    * 경로 변경 전 실행되는 로직
@@ -26,7 +27,7 @@ export const customRouteGuardConfig: RouteGuardConfig = {
     });
 
     // 예: 저장되지 않은 변경사항 체크
-    if (from === '/e-link/editor' && to !== '/e-link/editor') {
+    if (from === ROUTES.EDITOR && to !== ROUTES.EDITOR) {
       const hasUnsavedChanges = checkUnsavedChanges();
       if (hasUnsavedChanges) {
         const shouldLeave = confirm(
@@ -40,7 +41,7 @@ export const customRouteGuardConfig: RouteGuardConfig = {
     }
 
     // 예: 특정 경로로의 이동 전 로딩 상태 설정
-    if (to === '/e-link/editor' || to === '/e-link/viewer') {
+    if (to === ROUTES.EDITOR || to === ROUTES.EDITOR) {
       console.log('⏳ [RouteGuard] PDF 도구 페이지로 이동 중...');
     }
 
@@ -58,13 +59,13 @@ export const customRouteGuardConfig: RouteGuardConfig = {
     });
 
     // 예: 페이지별 초기화 로직
-    if (to === '/e-link/editor') {
+    if (to === ROUTES.EDITOR) {
       console.log('📝 [RouteGuard] 편집기 페이지 초기화');
       // 편집기 관련 초기화 로직
-    } else if (to === '/e-link/viewer') {
+    } else if (to === ROUTES.VIEWER) {
       console.log('👁️ [RouteGuard] 뷰어 페이지 초기화');
       // 뷰어 관련 초기화 로직
-    } else if (to === '/home' || to === '/') {
+    } else if (to === ROUTES.HOME || to === ROUTES.ROOT) {
       console.log('🏠 [RouteGuard] 홈 페이지 초기화');
       // 홈 페이지 관련 초기화 로직
     }
@@ -99,7 +100,7 @@ export const customRouteGuardConfig: RouteGuardConfig = {
 
         return true;
       },
-      redirectTo: '/home', // 접근 불가 시 리다이렉트할 경로
+      redirectTo: ROUTES.HOME, // 접근 불가 시 리다이렉트할 경로
       onAccessDenied: (from, to) => {
         if (!ROUTE_GUARDS_ENABLED) return;
         console.log('🚫 [RouteGuard] 편집기 접근 거부:', { from, to });
@@ -122,7 +123,7 @@ export const customRouteGuardConfig: RouteGuardConfig = {
 
         return true;
       },
-      redirectTo: '/home',
+      redirectTo: ROUTES.HOME,
       onAccessDenied: (from, to) => {
         if (!ROUTE_GUARDS_ENABLED) return;
         console.log('🚫 [RouteGuard] 뷰어 접근 거부:', { from, to });

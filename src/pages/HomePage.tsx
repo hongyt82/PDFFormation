@@ -12,6 +12,7 @@ import {
   getEffectiveApiBaseUrl,
   APP_MODE_DETAIL_INFO,
 } from '../constants/config';
+import { ROUTES } from '../constants/routes.ts';
 
 export function HomePage() {
   const navigate = useNavigate();
@@ -177,7 +178,7 @@ export function HomePage() {
               PDF 서식화 작성 및 편집 도구
             </p>
             <Button
-              onClick={() => navigate('/e-link/editor')}
+              onClick={() => navigate(ROUTES.EDITOR)}
               className="w-full bg-blue-600 hover:bg-blue-700"
             >
               편집기 시작
@@ -195,7 +196,7 @@ export function HomePage() {
               PDF 문서 보기 및 확인 도구
             </p>
             <Button
-              onClick={() => navigate('/e-link/viewer')}
+              onClick={() => navigate(ROUTES.VIEWER)}
               className="w-full bg-green-600 hover:bg-green-700"
             >
               뷰어 시작
@@ -339,7 +340,7 @@ export function HomePage() {
         {/* 하단 API 테스트 페이지 이동 버튼 */}
         <div className="pt-8">
           <Button
-            onClick={() => navigate('/api-test')}
+            onClick={() => navigate(ROUTES.API_TEST)}
             className="bg-yellow-300 hover:bg-white-900"
           >
             API Test Page 이동

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-
+import { ROUTES } from '../../constants/routes.ts';
+import { IS_DEV } from '../../constants/config.ts';
 /**
  * 경로 변경 인터셉터 설정
  */
@@ -177,7 +178,7 @@ export function useRouteGuard(config: RouteGuardConfig) {
  * 기본 RouteGuard 설정
  */
 export const defaultRouteGuardConfig: RouteGuardConfig = {
-  debug: process.env.NODE_ENV === 'development',
+  debug: IS_DEV,
   onBeforeRouteChange: (from, to) => {
     console.log('🔄 [RouteGuard] 경로 변경 시작:', { from, to });
     return true;
@@ -186,7 +187,7 @@ export const defaultRouteGuardConfig: RouteGuardConfig = {
     console.log('✅ [RouteGuard] 경로 변경 완료:', { from, to });
   },
   guards: {
-    '/e-link/editor': {
+    [ROUTES.EDITOR]: {
       canAccess: (from, to) => {
         // 예: 로그인 상태 체크, 권한 체크 등
         console.log('🔒 [RouteGuard] 편집기 접근 권한 체크:', { from, to });
@@ -196,7 +197,7 @@ export const defaultRouteGuardConfig: RouteGuardConfig = {
         console.log('🚫 [RouteGuard] 편집기 접근 거부:', { from, to });
       },
     },
-    '/e-link/viewer': {
+    [ROUTES.VIEWER]: {
       canAccess: (from, to) => {
         console.log('🔒 [RouteGuard] 뷰어 접근 권한 체크:', { from, to });
         return true;
