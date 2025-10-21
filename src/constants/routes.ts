@@ -3,11 +3,12 @@
  * 경로가 늘어나더라도 한 곳에서 관리할 수 있도록 중앙화
  */
 export const ROUTES = {
-  ROOT: '/',
-  HOME: '/home',
-  EDITOR: '/e-link-v2/editor',
-  VIEWER: '/e-link-v2/viewer',
-  API_TEST: '/api-test',
+    ROOT: '/',
+    HOME: '/home',
+    EDITOR: '/e-link-v2/editor',
+    VIEWER: '/e-link-v2/viewer',
+    API_TEST: '/api-test',
+    LODASH_TEST: '/lodash-test',
 } as const;
 
 export type RoutePath = (typeof ROUTES)[keyof typeof ROUTES];

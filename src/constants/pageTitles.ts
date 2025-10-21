@@ -6,24 +6,29 @@
 /**
  * 페이지 타이틀 매핑
  */
-
 import { ROUTES } from './routes';
 
 export const PAGE_TITLES = {
-  /** 루트 경로 */
-  ROOT: 'PDF System',
+    /** 루트 경로 */
+    ROOT: 'PDF System',
 
-  /** 홈 페이지 */
-  HOME: 'Home',
+    /** 홈 페이지 */
+    HOME: 'Home',
 
-  /** PDF 편집기 */
-  EDITOR: 'PDF Formatter',
+    /** PDF 편집기 */
+    EDITOR: 'PDF Formatter',
 
-  /** PDF 뷰어 */
-  VIEWER: 'PDF Viewer',
+    /** PDF 뷰어 */
+    VIEWER: 'PDF Viewer',
 
-  /** 기본값 (알 수 없는 경로) */
-  DEFAULT: 'PDF System',
+    /** API 테스트 페이지 */
+    API_TEST: 'API Test',
+
+    /** Lodash 테스트 페이지 */
+    LODASH_TEST: 'Lodash Test',
+
+    /** 기본값 (알 수 없는 경로) */
+    DEFAULT: 'PDF System',
 } as const;
 
 /**
@@ -32,18 +37,22 @@ export const PAGE_TITLES = {
  * @returns 해당 경로에 맞는 타이틀
  */
 export function getPageTitle(pathname: string): string {
-  switch (pathname) {
-    case ROUTES.EDITOR:
-      return PAGE_TITLES.EDITOR;
-    case ROUTES.VIEWER:
-      return PAGE_TITLES.VIEWER;
-    case ROUTES.HOME:
-      return PAGE_TITLES.HOME;
-    case ROUTES.ROOT:
-      return PAGE_TITLES.ROOT;
-    default:
-      return PAGE_TITLES.DEFAULT;
-  }
+    switch (pathname) {
+        case ROUTES.EDITOR:
+            return PAGE_TITLES.EDITOR;
+        case ROUTES.VIEWER:
+            return PAGE_TITLES.VIEWER;
+        case ROUTES.HOME:
+            return PAGE_TITLES.HOME;
+        case ROUTES.API_TEST:
+            return PAGE_TITLES.API_TEST;
+        case ROUTES.LODASH_TEST:
+            return PAGE_TITLES.LODASH_TEST;
+        case ROUTES.ROOT:
+            return PAGE_TITLES.ROOT;
+        default:
+            return PAGE_TITLES.DEFAULT;
+    }
 }
 
 /**
