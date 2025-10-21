@@ -60,3 +60,27 @@ export {
   normalizeTime,
   safeFormat,
 } from './momentUtils.ts';
+export {
+  checkForUpdates,
+  compareVersions,
+  formatVersion,
+  getAppVersion,
+  getVersionAsJson,
+  getVersionBadgeColor,
+  isVersionGreater,
+  isVersionInRange,
+  isVersionLower,
+  logVersionInfo,
+  parseVersion,
+  useAppVersion,
+} from './versionUtils.ts';
+export {
+  calculateCompatibilityScore,
+  compareBrowserInfo,
+  filterBrowserInfo,
+  formatBrowserInfo,
+  getBrowserInfo,
+  getBrowserInfoAsJson,
+  logBrowserInfo,
+  watchBrowserChanges,
+} from './browserUtils.ts';

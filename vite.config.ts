@@ -1,14 +1,31 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
 import { defineConfig, loadEnv } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, process.cwd(), '')
+
+    // package.json에서 버전 정보 읽기
+    const packageJson = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf-8'))
+    const appVersion = packageJson.version
+    const buildTime = new Date().toISOString()
+
+    // Git 커밋 해시 가져오기 (선택적)
+    let gitCommit: string | undefined
+    try {
+        const { execSync } = require('child_process')
+        gitCommit = execSync('git rev-parse HEAD', { encoding: 'utf8' }).trim()
+    } catch {
+        // Git이 없거나 .git 폴더가 없는 경우 무시
+    }
+
     // Debug: show resolved port from env
     // This runs in Node at config time
     // eslint-disable-next-line no-console
-    console.log(`[vite] mode=${mode} VITE_PORT=${env.VITE_PORT ?? 'undefined'}`)
+    console.log(`[vite] mode=${mode} VITE_PORT=${env.VITE_PORT ?? 'undefined'} VERSION=${appVersion}`)
 
     // Derive host/port from VITE_MAIN_URL if provided (e.g., http://localhost:4000)
     let host: string | undefined
@@ -101,6 +118,12 @@ export default defineConfig(({ mode }) => {
     }
     return {
         plugins: [react(), tailwindcss()],
+        // 전역 상수 정의 (빌드 시점에 주입)
+        define: {
+            __APP_VERSION__: JSON.stringify(appVersion),
+            __BUILD_TIME__: JSON.stringify(buildTime),
+            __GIT_COMMIT__: JSON.stringify(gitCommit || ''),
+        },
         // Edge 브라우저 호환성을 위한 빌드 설정
         build: {
             // Edge 79+ (Chromium 기반) 지원을 위한 타겟 설정

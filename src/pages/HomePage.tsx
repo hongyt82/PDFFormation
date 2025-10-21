@@ -3,6 +3,8 @@ import { Button } from '../components/ui/button';
 import { FileEdit, Eye, Bug, Code, Clock } from 'lucide-react';
 import { useErrorStore } from '../stores/errorStore';
 import { triggerError } from '../utils/errorHandler';
+import { VersionDisplay } from '../components/common/VersionDisplay';
+import { BrowserDisplay } from '../components/common/BrowserDisplay';
 import {
   IS_DEV,
   getCurrentOrigin,
@@ -127,6 +129,14 @@ export function HomePage() {
             <h1 className="text-5xl mb-4">PDF E-Link System</h1>
             <div className="mt-1 bg-white/80 border border-gray-200 rounded-md p-3 shadow-sm text-left">
               <div className="text-xs text-gray-700 leading-5">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="font-semibold">App Version:</span>
+                  <VersionDisplay showBadge={true} format="short" />
+                </div>
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="font-semibold">Browser:</span>
+                  <BrowserDisplay showBadge={true} format="short" />
+                </div>
                 <div>
                   <span className="font-semibold">
                     Origin (접속 중인 서버) :

@@ -1,6 +1,6 @@
 {
   "name": "pdf-formatter",
-  "version": "1.2.1",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -17,6 +17,12 @@
     "build": "tsc && vite build",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "type-check": "tsc --noEmit",
+    "version:status": "node scripts/version-manager.cjs status",
+    "version:patch": "node scripts/version-manager.cjs patch",
+    "version:minor": "node scripts/version-manager.cjs minor",
+    "version:major": "node scripts/version-manager.cjs major",
+    "version:set": "node scripts/version-manager.cjs set",
+    "version:build": "node scripts/version-manager.cjs build",
     "package-offline": "node scripts/package-offline.js",
     "verify-offline": "node scripts/verify-offline.js",
     "postinstall": "node scripts/postinstall.js"
