@@ -2,7 +2,13 @@ import _ from 'lodash';
 import React, { useState } from 'react';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '../components/ui/card';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Textarea } from '../components/ui/textarea';
@@ -13,14 +19,18 @@ import { Textarea } from '../components/ui/textarea';
  */
 const LodashTestPage: React.FC = () => {
   // 입력값 상태
-  const [inputText, setInputText] = useState('Hello World! This is a test string with  spaces   and   special   characters.');
+  const [inputText, setInputText] = useState(
+    'Hello World! This is a test string with  spaces   and   special   characters.'
+  );
   const [searchText, setSearchText] = useState('world');
   const [replaceText, setReplaceText] = useState('Lodash');
   const [pattern, setPattern] = useState('\\s+');
   const [email, setEmail] = useState('test@example.com');
   const [phone, setPhone] = useState('010-1234-5678');
   const [amount, setAmount] = useState('1,234,567원');
-  const [htmlText, setHtmlText] = useState('<p>This is a <strong>test</strong> HTML string</p>');
+  const [htmlText, setHtmlText] = useState(
+    '<p>This is a <strong>test</strong> HTML string</p>'
+  );
 
   // 결과 상태
   const [results, setResults] = useState<Record<string, any>>({});
@@ -35,7 +45,11 @@ const LodashTestPage: React.FC = () => {
   };
 
   // 1) 문자열 분해 (limit 지원)
-  const splitString = (text: string, separator: string = ' ', limit?: number) => {
+  const splitString = (
+    text: string,
+    separator: string = ' ',
+    limit?: number
+  ) => {
     return _.split(text, separator, limit);
   };
 
@@ -50,7 +64,12 @@ const LodashTestPage: React.FC = () => {
   };
 
   // 4) 전체 치환 (문자열 패턴, 대소문자 옵션)
-  const replaceAll = (text: string, search: string, replace: string, ignoreCase: boolean = false) => {
+  const replaceAll = (
+    text: string,
+    search: string,
+    replace: string,
+    ignoreCase: boolean = false
+  ) => {
     const flags = ignoreCase ? 'gi' : 'g';
     const regex = new RegExp(_.escapeRegExp(search), flags);
     return _.replace(text, regex, replace);
@@ -64,9 +83,13 @@ const LodashTestPage: React.FC = () => {
 
   // 6) 특정 문자열(들) 삭제
   const removeStrings = (text: string, toRemove: string[]) => {
-    return _.reduce(toRemove, (result, str) => {
-      return _.replace(result, new RegExp(_.escapeRegExp(str), 'g'), '');
-    }, text);
+    return _.reduce(
+      toRemove,
+      (result, str) => {
+        return _.replace(result, new RegExp(_.escapeRegExp(str), 'g'), '');
+      },
+      text
+    );
   };
 
   // 7) 공백 정규화: 앞뒤 trim + 내부 다중 공백 1칸
@@ -85,7 +108,7 @@ const LodashTestPage: React.FC = () => {
       lowerCase: _.lowerCase(text),
       capitalize: _.capitalize(text),
       upperFirst: _.upperFirst(text),
-      lowerFirst: _.lowerFirst(text)
+      lowerFirst: _.lowerFirst(text),
     };
   };
 
@@ -114,7 +137,7 @@ const LodashTestPage: React.FC = () => {
       padStart: _.padStart(text, length, '0'),
       padEnd: _.padEnd(text, length, '-'),
       pad: _.pad(text, length),
-      truncate: _.truncate(text, { length, omission: '...' })
+      truncate: _.truncate(text, { length, omission: '...' }),
     };
   };
 
@@ -131,7 +154,7 @@ const LodashTestPage: React.FC = () => {
       original: text,
       cleaned: cleaned,
       number: number,
-      formatted: _.isNaN(number) ? 'Invalid' : number.toLocaleString()
+      formatted: _.isNaN(number) ? 'Invalid' : number.toLocaleString(),
     };
   };
 
@@ -182,51 +205,51 @@ const LodashTestPage: React.FC = () => {
       number: safeStringify(123),
       object: safeStringify({ test: 'value' }),
       null: safeStringify(null),
-      undefined: safeStringify(undefined)
+      undefined: safeStringify(undefined),
     };
 
     // 1) 문자열 분해
     newResults.splitString = {
       basic: splitString(inputText),
       withLimit: splitString(inputText, ' ', 3),
-      customSeparator: splitString(inputText, 'i')
+      customSeparator: splitString(inputText, 'i'),
     };
 
     // 2) 포함 여부
     newResults.includesIgnoreCase = {
       search: searchText,
       result: includesIgnoreCase(inputText, searchText),
-      caseSensitive: _.includes(inputText, searchText)
+      caseSensitive: _.includes(inputText, searchText),
     };
 
     // 3) 단건 치환
     newResults.replaceFirst = {
       original: inputText,
-      result: replaceFirst(inputText, 'World', replaceText)
+      result: replaceFirst(inputText, 'World', replaceText),
     };
 
     // 4) 전체 치환
     newResults.replaceAll = {
       caseSensitive: replaceAll(inputText, 'i', 'I', false),
-      ignoreCase: replaceAll(inputText, 'i', 'I', true)
+      ignoreCase: replaceAll(inputText, 'i', 'I', true),
     };
 
     // 5) 정규식 치환
     newResults.replaceRegex = {
       pattern: pattern,
-      result: replaceRegex(inputText, pattern, ' ')
+      result: replaceRegex(inputText, pattern, ' '),
     };
 
     // 6) 문자열 삭제
     newResults.removeStrings = {
       original: inputText,
-      result: removeStrings(inputText, ['World', 'test'])
+      result: removeStrings(inputText, ['World', 'test']),
     };
 
     // 7) 공백 정규화
     newResults.normalizeWhitespace = {
       original: inputText,
-      result: normalizeWhitespace(inputText)
+      result: normalizeWhitespace(inputText),
     };
 
     // 8) 케이스 변환
@@ -235,14 +258,14 @@ const LodashTestPage: React.FC = () => {
     // 9) 악센트 제거
     newResults.removeAccents = {
       original: 'café naïve résumé',
-      result: removeAccents('café naïve résumé')
+      result: removeAccents('café naïve résumé'),
     };
 
     // 10) HTML 이스케이프
     newResults.htmlEscape = {
       original: htmlText,
       escaped: htmlEscape(htmlText),
-      unescaped: htmlUnescape(htmlEscape(htmlText))
+      unescaped: htmlUnescape(htmlEscape(htmlText)),
     };
 
     // 11) 패딩 & 트렁케이트
@@ -258,32 +281,32 @@ const LodashTestPage: React.FC = () => {
     newResults.masking = {
       email: {
         original: email,
-        masked: maskEmail(email)
+        masked: maskEmail(email),
       },
       phone: {
         original: phone,
-        masked: maskPhone(phone)
-      }
+        masked: maskPhone(phone),
+      },
     };
 
     // 15) 안전 비교
     newResults.safeCompare = {
       text1: 'Hello World',
       text2: '  hello world  ',
-      result: safeCompare('Hello World', '  hello world  ')
+      result: safeCompare('Hello World', '  hello world  '),
     };
 
     // 16) 하이라이트
     newResults.highlightSearch = {
       original: inputText,
       search: searchText,
-      result: highlightSearch(inputText, searchText)
+      result: highlightSearch(inputText, searchText),
     };
 
     // 17) 체이닝
     newResults.createSearchKey = {
       original: inputText,
-      result: createSearchKey(inputText)
+      result: createSearchKey(inputText),
     };
 
     setResults(newResults);
@@ -302,7 +325,9 @@ const LodashTestPage: React.FC = () => {
       <Card>
         <CardHeader>
           <CardTitle>입력값 설정</CardTitle>
-          <CardDescription>테스트할 문자열과 옵션을 설정하세요.</CardDescription>
+          <CardDescription>
+            테스트할 문자열과 옵션을 설정하세요.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -311,7 +336,7 @@ const LodashTestPage: React.FC = () => {
               <Textarea
                 id="inputText"
                 value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
+                onChange={e => setInputText(e.target.value)}
                 placeholder="테스트할 문자열을 입력하세요"
                 rows={3}
               />
@@ -321,7 +346,7 @@ const LodashTestPage: React.FC = () => {
               <Input
                 id="searchText"
                 value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
+                onChange={e => setSearchText(e.target.value)}
                 placeholder="검색할 문자열"
               />
             </div>
@@ -330,7 +355,7 @@ const LodashTestPage: React.FC = () => {
               <Input
                 id="replaceText"
                 value={replaceText}
-                onChange={(e) => setReplaceText(e.target.value)}
+                onChange={e => setReplaceText(e.target.value)}
                 placeholder="치환할 문자열"
               />
             </div>
@@ -339,7 +364,7 @@ const LodashTestPage: React.FC = () => {
               <Input
                 id="pattern"
                 value={pattern}
-                onChange={(e) => setPattern(e.target.value)}
+                onChange={e => setPattern(e.target.value)}
                 placeholder="\\s+"
               />
             </div>
@@ -348,7 +373,7 @@ const LodashTestPage: React.FC = () => {
               <Input
                 id="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={e => setEmail(e.target.value)}
                 placeholder="test@example.com"
               />
             </div>
@@ -357,7 +382,7 @@ const LodashTestPage: React.FC = () => {
               <Input
                 id="phone"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={e => setPhone(e.target.value)}
                 placeholder="010-1234-5678"
               />
             </div>
@@ -366,7 +391,7 @@ const LodashTestPage: React.FC = () => {
               <Input
                 id="amount"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={e => setAmount(e.target.value)}
                 placeholder="1,234,567원"
               />
             </div>
@@ -375,7 +400,7 @@ const LodashTestPage: React.FC = () => {
               <Input
                 id="htmlText"
                 value={htmlText}
-                onChange={(e) => setHtmlText(e.target.value)}
+                onChange={e => setHtmlText(e.target.value)}
                 placeholder="<p>HTML string</p>"
               />
             </div>
@@ -402,11 +427,22 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>문자열:</strong> {results.safeStringify.string}</div>
-                  <div><strong>숫자:</strong> {results.safeStringify.number}</div>
-                  <div><strong>객체:</strong> {results.safeStringify.object}</div>
-                  <div><strong>null:</strong> {results.safeStringify.null}</div>
-                  <div><strong>undefined:</strong> {results.safeStringify.undefined}</div>
+                  <div>
+                    <strong>문자열:</strong> {results.safeStringify.string}
+                  </div>
+                  <div>
+                    <strong>숫자:</strong> {results.safeStringify.number}
+                  </div>
+                  <div>
+                    <strong>객체:</strong> {results.safeStringify.object}
+                  </div>
+                  <div>
+                    <strong>null:</strong> {results.safeStringify.null}
+                  </div>
+                  <div>
+                    <strong>undefined:</strong>{' '}
+                    {results.safeStringify.undefined}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -423,9 +459,18 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>기본 분해:</strong> {JSON.stringify(results.splitString.basic)}</div>
-                  <div><strong>Limit 3:</strong> {JSON.stringify(results.splitString.withLimit)}</div>
-                  <div><strong>Custom separator:</strong> {JSON.stringify(results.splitString.customSeparator)}</div>
+                  <div>
+                    <strong>기본 분해:</strong>{' '}
+                    {JSON.stringify(results.splitString.basic)}
+                  </div>
+                  <div>
+                    <strong>Limit 3:</strong>{' '}
+                    {JSON.stringify(results.splitString.withLimit)}
+                  </div>
+                  <div>
+                    <strong>Custom separator:</strong>{' '}
+                    {JSON.stringify(results.splitString.customSeparator)}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -442,9 +487,17 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>검색어:</strong> {results.includesIgnoreCase.search}</div>
-                  <div><strong>대소문자 무시:</strong> {results.includesIgnoreCase.result ? '찾음' : '없음'}</div>
-                  <div><strong>대소문자 구분:</strong> {results.includesIgnoreCase.caseSensitive ? '찾음' : '없음'}</div>
+                  <div>
+                    <strong>검색어:</strong> {results.includesIgnoreCase.search}
+                  </div>
+                  <div>
+                    <strong>대소문자 무시:</strong>{' '}
+                    {results.includesIgnoreCase.result ? '찾음' : '없음'}
+                  </div>
+                  <div>
+                    <strong>대소문자 구분:</strong>{' '}
+                    {results.includesIgnoreCase.caseSensitive ? '찾음' : '없음'}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -461,8 +514,12 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>원본:</strong> {results.replaceFirst.original}</div>
-                  <div><strong>결과:</strong> {results.replaceFirst.result}</div>
+                  <div>
+                    <strong>원본:</strong> {results.replaceFirst.original}
+                  </div>
+                  <div>
+                    <strong>결과:</strong> {results.replaceFirst.result}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -479,8 +536,14 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>대소문자 구분:</strong> {results.replaceAll.caseSensitive}</div>
-                  <div><strong>대소문자 무시:</strong> {results.replaceAll.ignoreCase}</div>
+                  <div>
+                    <strong>대소문자 구분:</strong>{' '}
+                    {results.replaceAll.caseSensitive}
+                  </div>
+                  <div>
+                    <strong>대소문자 무시:</strong>{' '}
+                    {results.replaceAll.ignoreCase}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -497,8 +560,12 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>패턴:</strong> {results.replaceRegex.pattern}</div>
-                  <div><strong>결과:</strong> {results.replaceRegex.result}</div>
+                  <div>
+                    <strong>패턴:</strong> {results.replaceRegex.pattern}
+                  </div>
+                  <div>
+                    <strong>결과:</strong> {results.replaceRegex.result}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -515,8 +582,12 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>원본:</strong> {results.removeStrings.original}</div>
-                  <div><strong>결과:</strong> {results.removeStrings.result}</div>
+                  <div>
+                    <strong>원본:</strong> {results.removeStrings.original}
+                  </div>
+                  <div>
+                    <strong>결과:</strong> {results.removeStrings.result}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -533,8 +604,14 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>원본:</strong> "{results.normalizeWhitespace.original}"</div>
-                  <div><strong>결과:</strong> "{results.normalizeWhitespace.result}"</div>
+                  <div>
+                    <strong>원본:</strong> "
+                    {results.normalizeWhitespace.original}"
+                  </div>
+                  <div>
+                    <strong>결과:</strong> "{results.normalizeWhitespace.result}
+                    "
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -551,11 +628,13 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {Object.entries(results.caseConversions).map(([key, value]) => (
-                    <div key={key}>
-                      <strong>{key}:</strong> {safeStringify(value)}
-                    </div>
-                  ))}
+                  {Object.entries(results.caseConversions).map(
+                    ([key, value]) => (
+                      <div key={key}>
+                        <strong>{key}:</strong> {safeStringify(value)}
+                      </div>
+                    )
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -572,8 +651,12 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>원본:</strong> {results.removeAccents.original}</div>
-                  <div><strong>결과:</strong> {results.removeAccents.result}</div>
+                  <div>
+                    <strong>원본:</strong> {results.removeAccents.original}
+                  </div>
+                  <div>
+                    <strong>결과:</strong> {results.removeAccents.result}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -590,9 +673,15 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>원본:</strong> {results.htmlEscape.original}</div>
-                  <div><strong>이스케이프:</strong> {results.htmlEscape.escaped}</div>
-                  <div><strong>역변환:</strong> {results.htmlEscape.unescaped}</div>
+                  <div>
+                    <strong>원본:</strong> {results.htmlEscape.original}
+                  </div>
+                  <div>
+                    <strong>이스케이프:</strong> {results.htmlEscape.escaped}
+                  </div>
+                  <div>
+                    <strong>역변환:</strong> {results.htmlEscape.unescaped}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -609,10 +698,20 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>padStart:</strong> {results.paddingAndTruncate.padStart}</div>
-                  <div><strong>padEnd:</strong> {results.paddingAndTruncate.padEnd}</div>
-                  <div><strong>pad:</strong> {results.paddingAndTruncate.pad}</div>
-                  <div><strong>truncate:</strong> {results.paddingAndTruncate.truncate}</div>
+                  <div>
+                    <strong>padStart:</strong>{' '}
+                    {results.paddingAndTruncate.padStart}
+                  </div>
+                  <div>
+                    <strong>padEnd:</strong> {results.paddingAndTruncate.padEnd}
+                  </div>
+                  <div>
+                    <strong>pad:</strong> {results.paddingAndTruncate.pad}
+                  </div>
+                  <div>
+                    <strong>truncate:</strong>{' '}
+                    {results.paddingAndTruncate.truncate}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -628,7 +727,9 @@ const LodashTestPage: React.FC = () => {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div><strong>토큰:</strong> {JSON.stringify(results.wordTokens)}</div>
+                <div>
+                  <strong>토큰:</strong> {JSON.stringify(results.wordTokens)}
+                </div>
               </CardContent>
             </Card>
           )}
@@ -644,10 +745,18 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>원본:</strong> {results.cleanAmount.original}</div>
-                  <div><strong>정제:</strong> {results.cleanAmount.cleaned}</div>
-                  <div><strong>숫자:</strong> {results.cleanAmount.number}</div>
-                  <div><strong>포맷팅:</strong> {results.cleanAmount.formatted}</div>
+                  <div>
+                    <strong>원본:</strong> {results.cleanAmount.original}
+                  </div>
+                  <div>
+                    <strong>정제:</strong> {results.cleanAmount.cleaned}
+                  </div>
+                  <div>
+                    <strong>숫자:</strong> {results.cleanAmount.number}
+                  </div>
+                  <div>
+                    <strong>포맷팅:</strong> {results.cleanAmount.formatted}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -664,10 +773,22 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>이메일 원본:</strong> {results.masking.email.original}</div>
-                  <div><strong>이메일 마스킹:</strong> {results.masking.email.masked}</div>
-                  <div><strong>휴대폰 원본:</strong> {results.masking.phone.original}</div>
-                  <div><strong>휴대폰 마스킹:</strong> {results.masking.phone.masked}</div>
+                  <div>
+                    <strong>이메일 원본:</strong>{' '}
+                    {results.masking.email.original}
+                  </div>
+                  <div>
+                    <strong>이메일 마스킹:</strong>{' '}
+                    {results.masking.email.masked}
+                  </div>
+                  <div>
+                    <strong>휴대폰 원본:</strong>{' '}
+                    {results.masking.phone.original}
+                  </div>
+                  <div>
+                    <strong>휴대폰 마스킹:</strong>{' '}
+                    {results.masking.phone.masked}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -684,9 +805,16 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>텍스트1:</strong> "{results.safeCompare.text1}"</div>
-                  <div><strong>텍스트2:</strong> "{results.safeCompare.text2}"</div>
-                  <div><strong>비교 결과:</strong> {results.safeCompare.result ? '일치' : '불일치'}</div>
+                  <div>
+                    <strong>텍스트1:</strong> "{results.safeCompare.text1}"
+                  </div>
+                  <div>
+                    <strong>텍스트2:</strong> "{results.safeCompare.text2}"
+                  </div>
+                  <div>
+                    <strong>비교 결과:</strong>{' '}
+                    {results.safeCompare.result ? '일치' : '불일치'}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -703,11 +831,18 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>원본:</strong> {results.highlightSearch.original}</div>
-                  <div><strong>검색어:</strong> {results.highlightSearch.search}</div>
-                  <div><strong>하이라이트:</strong>
+                  <div>
+                    <strong>원본:</strong> {results.highlightSearch.original}
+                  </div>
+                  <div>
+                    <strong>검색어:</strong> {results.highlightSearch.search}
+                  </div>
+                  <div>
+                    <strong>하이라이트:</strong>
                     <div
-                      dangerouslySetInnerHTML={{ __html: results.highlightSearch.result }}
+                      dangerouslySetInnerHTML={{
+                        __html: results.highlightSearch.result,
+                      }}
                       className="mt-1 p-2 bg-gray-100 rounded"
                     />
                   </div>
@@ -727,8 +862,12 @@ const LodashTestPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div><strong>원본:</strong> {results.createSearchKey.original}</div>
-                  <div><strong>검색키:</strong> {results.createSearchKey.result}</div>
+                  <div>
+                    <strong>원본:</strong> {results.createSearchKey.original}
+                  </div>
+                  <div>
+                    <strong>검색키:</strong> {results.createSearchKey.result}
+                  </div>
                 </div>
               </CardContent>
             </Card>
