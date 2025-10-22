@@ -30,6 +30,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { ViewerPage } from './pages/ViewerPage';
 import { getBrowserInfo, logBrowserInfo } from './utils';
 import { globalErrorHandler } from './utils/errorHandler';
+import NetworkTestPage from './pages/NetworkTestPage.tsx';
 
 /**
  * 동적 타이틀 설정 컴포넌트
@@ -141,6 +142,9 @@ export default function App() {
           )}
           {IS_DEV && (
             <Route path={ROUTES.API_DATA_TEST} element={<ApiDataTestPage />} />
+          )}
+          {IS_DEV && (
+            <Route path={ROUTES.NETWORK_TEST} element={<NetworkTestPage />} />
           )}
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
