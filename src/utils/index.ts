@@ -37,6 +37,25 @@ export {
   splitString,
   transformString,
   wordTokens,
+  // 데이터 Map (Object) , List 변형가공 (예 > API 데이터 처리를 위해 데이터 재생성)
+  objectToArray,
+  arrayToObject,
+  extractFields,
+  extractAndTransform,
+  deepClone,
+  groupAndAggregate,
+  removeDuplicates,
+  sortData,
+  sortDataMultiple,
+  filterData,
+  processData,
+  createApiRequestBody,
+  generateStatistics,
+  findData,
+  hasData,
+  countData,
+  mergeData,
+  paginateData,
 } from './lodashUtils.ts';
 export * from './logger.ts';
 export {

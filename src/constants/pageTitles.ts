@@ -30,6 +30,9 @@ export const PAGE_TITLES = {
   /** Moment.js 테스트 페이지 */
   MOMENT_TEST: 'Moment.js Test',
 
+  /** API 데이터 처리 테스트 페이지 */
+  API_DATA_TEST: 'API Data Test',
+
   /** 기본값 (알 수 없는 경로) */
   DEFAULT: 'PDF System',
 } as const;
@@ -53,6 +56,8 @@ export function getPageTitle(pathname: string): string {
       return PAGE_TITLES.LODASH_TEST;
     case ROUTES.MOMENT_TEST:
       return PAGE_TITLES.MOMENT_TEST;
+    case ROUTES.API_DATA_TEST:
+      return PAGE_TITLES.API_DATA_TEST;
     case ROUTES.ROOT:
       return PAGE_TITLES.ROOT;
     default:

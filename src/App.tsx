@@ -20,6 +20,7 @@ import {
 import { getPageTitle } from './constants/pageTitles';
 import { customRouteGuardConfig } from './constants/routeGuardConfig';
 import { ROUTES } from './constants/routes';
+import ApiDataTestPage from './pages/ApiDataTestPage';
 import { ApiTestPage } from './pages/ApiTestPage';
 import { EditorPage } from './pages/EditorPage';
 import { HomePage } from './pages/HomePage';
@@ -27,6 +28,7 @@ import LodashTestPage from './pages/LodashTestPage';
 import MomentTestPage from './pages/MomentTestPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { ViewerPage } from './pages/ViewerPage';
+import { getBrowserInfo, logBrowserInfo } from './utils';
 import { globalErrorHandler } from './utils/errorHandler';
 
 /**
@@ -69,6 +71,55 @@ export default function App() {
       'APP_MODE_DETAIL_INFO=',
       APP_MODE_DETAIL_INFO
     );
+
+    // 브라우저 정보 및 기능 지원 여부 로그 출력
+    const browserInfo = getBrowserInfo();
+    // eslint-disable-next-line no-console
+    console.log('🔍 Browser Feature Support:');
+    // eslint-disable-next-line no-console
+    console.log('   Storage:', {
+      localStorage: browserInfo.localStorageSupported,
+      sessionStorage: browserInfo.sessionStorageSupported,
+      indexedDB: browserInfo.indexedDBSupported,
+    });
+    // eslint-disable-next-line no-console
+    console.log('   Web APIs:', {
+      webWorker: browserInfo.webWorkerSupported,
+      serviceWorker: browserInfo.serviceWorkerSupported,
+      webgl: browserInfo.webglSupported,
+      webrtc: browserInfo.webrtcSupported,
+      websocket: browserInfo.websocketSupported,
+      geolocation: browserInfo.geolocationSupported,
+    });
+    // eslint-disable-next-line no-console
+    console.log('   Graphics:', {
+      canvas: browserInfo.canvasSupported,
+      svg: browserInfo.svgSupported,
+    });
+    // eslint-disable-next-line no-console
+    console.log('   CSS Features:', {
+      cssGrid: browserInfo.cssGridSupported,
+      flexbox: browserInfo.flexboxSupported,
+      cssVariables: browserInfo.cssVariablesSupported,
+    });
+    // eslint-disable-next-line no-console
+    console.log('   JavaScript:', {
+      es6: browserInfo.es6Supported,
+      fetch: browserInfo.fetchSupported,
+      promise: browserInfo.promiseSupported,
+      asyncAwait: browserInfo.asyncAwaitSupported,
+      modules: browserInfo.moduleSupported,
+      webAssembly: browserInfo.webAssemblySupported,
+    });
+    // eslint-disable-next-line no-console
+    console.log('   Device:', {
+      touch: browserInfo.touchSupported,
+      online: browserInfo.isOnline,
+      cookie: browserInfo.cookieEnabled,
+    });
+
+    // 전체 브라우저 정보 로그 출력
+    logBrowserInfo();
   }, []);
 
   return (
@@ -87,6 +138,9 @@ export default function App() {
           )}
           {IS_DEV && (
             <Route path={ROUTES.MOMENT_TEST} element={<MomentTestPage />} />
+          )}
+          {IS_DEV && (
+            <Route path={ROUTES.API_DATA_TEST} element={<ApiDataTestPage />} />
           )}
           <Route path="*" element={<NotFoundPage />} />
         </Routes>

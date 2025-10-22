@@ -1,19 +1,19 @@
+import { Bug, Clock, Code, Eye, FileEdit } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { Button } from '../components/ui/button';
-import { FileEdit, Eye, Bug, Code, Clock } from 'lucide-react';
-import { useErrorStore } from '../stores/errorStore';
-import { triggerError } from '../utils/errorHandler';
-import { VersionDisplay } from '../components/common/VersionDisplay';
 import { BrowserDisplay } from '../components/common/BrowserDisplay';
+import { VersionDisplay } from '../components/common/VersionDisplay';
+import { Button } from '../components/ui/button';
 import {
+  APP_MODE,
   IS_DEV,
   getCurrentOrigin,
-  APP_MODE,
+  getEffectiveApiBaseUrl,
   getExternalPublicUrl,
   getProxyDotDoEnabled,
-  getEffectiveApiBaseUrl,
 } from '../constants/config';
 import { ROUTES } from '../constants/routes.ts';
+import { useErrorStore } from '../stores/errorStore';
+import { triggerError } from '../utils/errorHandler';
 
 export function HomePage() {
   const navigate = useNavigate();
@@ -365,6 +365,13 @@ export function HomePage() {
             >
               <Clock className="w-4 h-4 mr-2" />
               Moment.js Test Page
+            </Button>
+            <Button
+              onClick={() => navigate(ROUTES.API_DATA_TEST)}
+              className="bg-green-300 hover:bg-green-400 text-green-900"
+            >
+              <Code className="w-4 h-4 mr-2" />
+              API Data Test Page
             </Button>
           </div>
         </div>
