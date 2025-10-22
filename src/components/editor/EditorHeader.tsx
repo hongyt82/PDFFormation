@@ -1,18 +1,26 @@
-import { useState } from 'react';
 import {
-  Menu,
   Ban,
-  Type,
-  CheckSquare,
   Calendar,
-  PenTool,
+  CheckSquare,
   Circle,
-  Eye,
-  EyeOff,
   Code2,
   Database,
   DatabaseZap,
+  Eye,
+  EyeOff,
+  Menu,
+  PenTool,
+  Type,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { IS_DEV } from '../../constants/config';
+import { DIALOG_MESSAGES, LOG_MESSAGES } from '../../constants/dialogMessages';
+import { MENU_LABELS } from '../../constants/mainmenu';
+import { checkNetworkConnection, useNetworkMonitoring } from '../../utils';
+import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
+import { InfoDialog } from '../common/InfoDialog.tsx';
 import { Button } from '../ui/button.tsx';
 import {
   DropdownMenu,
@@ -20,10 +28,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.tsx';
-import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
-import { InfoDialog } from '../common/InfoDialog.tsx';
-import { DIALOG_MESSAGES, LOG_MESSAGES } from '../../constants/dialogMessages';
-import { MENU_LABELS } from '../../constants/mainmenu';
 
 export type ToolCategory =
   | 'ban'
@@ -79,6 +83,44 @@ export function EditorHeader({
     variant: 'default' as 'default' | 'success' | 'error',
     showLoading: false,
   });
+
+  // 네트워크 상태 모니터링
+  const { isOnline, quality } = useNetworkMonitoring();
+  const [isNetworkConnected, setIsNetworkConnected] = useState(true);
+  const [isCheckingConnection, setIsCheckingConnection] = useState(false);
+
+  // 네트워크 연결 상태 확인
+  useEffect(() => {
+    const checkConnection = async () => {
+      setIsCheckingConnection(true);
+      try {
+        const connected = await checkNetworkConnection();
+        setIsNetworkConnected(connected);
+      } catch (error) {
+        setIsNetworkConnected(false);
+      } finally {
+        setIsCheckingConnection(false);
+      }
+    };
+
+    // 초기 연결 확인
+    checkConnection();
+
+    // 주기적으로 연결 상태 확인 (30초마다)
+    const interval = setInterval(checkConnection, 30000);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  // 네트워크 상태에 따른 표시 로직
+  const isNetworkAvailable = isOnline && isNetworkConnected;
+  const networkStatusColor = isNetworkAvailable
+    ? 'text-green-400'
+    : 'text-red-400';
+  const networkStatusBg = isNetworkAvailable
+    ? 'bg-green-500/20 hover:bg-green-500/30'
+    : 'bg-red-500/20 hover:bg-red-500/30 border border-red-400/50';
+  const NetworkStatusIcon = isNetworkAvailable ? Wifi : WifiOff;
 
   const categories = [
     { id: 'ban' as const, icon: Ban, label: MENU_LABELS.CATEGORIES.ban },
@@ -418,6 +460,29 @@ export function EditorHeader({
       </div>
 
       <div className="flex items-center space-x-2 flex-1 justify-end">
+        {/* 네트워크 연결 상태 표시 */}
+        <Button
+          variant="ghost"
+          size="sm"
+          className={`${networkStatusColor} transition-all duration-300 p-2 ${networkStatusBg} ${
+            !isNetworkAvailable ? 'animate-pulse' : ''
+          }`}
+          title={
+            isCheckingConnection
+              ? '네트워크 연결 확인 중...'
+              : isNetworkAvailable
+                ? `네트워크 연결됨 (${quality})`
+                : '네트워크 연결 끊김'
+          }
+          disabled={isCheckingConnection}
+        >
+          {isCheckingConnection ? (
+            <div className="h-4 w-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+          ) : (
+            <NetworkStatusIcon className="h-4 w-4" />
+          )}
+        </Button>
+
         {/* 상태 저장 토글 버튼 */}
         <Button
           variant="ghost"
@@ -442,53 +507,57 @@ export function EditorHeader({
         </Button>
 
         {/* 개발용 버튼 */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-white hover:bg-white/20 transition-colors p-2"
-              title="개발용 메뉴"
+        {IS_DEV && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-white hover:bg-white/20 transition-colors p-2"
+                title="개발용 메뉴"
+              >
+                <Code2 className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className="w-72 bg-white border border-gray-200 shadow-lg rounded-lg"
             >
-              <Code2 className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            className="w-72 bg-white border border-gray-200 shadow-lg rounded-lg"
-          >
-            <DropdownMenuItem
-              onClick={handleSaveAllPagesJSON}
-              className="cursor-pointer hover:bg-gray-50 px-4 py-3 rounded-md mx-1 my-1 transition-colors"
-            >
-              <span className="text-sm font-medium text-gray-800">
-                {MENU_LABELS.DEV.saveAllPagesJSON}
-              </span>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={handleSaveCurrentPageJSON}
-              className="cursor-pointer hover:bg-gray-50 px-4 py-3 rounded-md mx-1 my-1 transition-colors"
-            >
-              <span className="text-sm font-medium text-gray-800">
-                {MENU_LABELS.DEV.saveCurrentPageJSON}
-              </span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+              <DropdownMenuItem
+                onClick={handleSaveAllPagesJSON}
+                className="cursor-pointer hover:bg-gray-50 px-4 py-3 rounded-md mx-1 my-1 transition-colors"
+              >
+                <span className="text-sm font-medium text-gray-800">
+                  {MENU_LABELS.DEV.saveAllPagesJSON}
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={handleSaveCurrentPageJSON}
+                className="cursor-pointer hover:bg-gray-50 px-4 py-3 rounded-md mx-1 my-1 transition-colors"
+              >
+                <span className="text-sm font-medium text-gray-800">
+                  {MENU_LABELS.DEV.saveCurrentPageJSON}
+                </span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
 
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onTogglePageMode}
-          className={`text-white hover:bg-white/20 transition-colors px-3 py-1 ${
-            totalPages === 0
-              ? 'bg-red-500/30 border border-red-400'
-              : 'bg-green-500/30 border border-green-400'
-          }`}
-          title={`현재: ${totalPages}페이지 (클릭하여 ${totalPages === 0 ? '37페이지로' : '0페이지로'} 전환)`}
-        >
-          {totalPages === 0 ? '0P' : '37P'}
-        </Button>
+        {IS_DEV && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onTogglePageMode}
+            className={`text-white hover:bg-white/20 transition-colors px-3 py-1 ${
+              totalPages === 0
+                ? 'bg-red-500/30 border border-red-400'
+                : 'bg-green-500/30 border border-green-400'
+            }`}
+            title={`현재: ${totalPages}페이지 (클릭하여 ${totalPages === 0 ? '37페이지로' : '0페이지로'} 전환)`}
+          >
+            {totalPages === 0 ? '0P' : '37P'}
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="sm"

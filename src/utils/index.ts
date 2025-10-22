@@ -103,3 +103,16 @@ export {
   logBrowserInfo,
   watchBrowserChanges,
 } from './browserUtils.ts';
+export {
+  checkNetworkConnection,
+  createNetworkWatcher,
+  formatNetworkState,
+  getNetworkQuality,
+  getNetworkQualityBadgeColor,
+  getNetworkQualityColor,
+  getNetworkStateAsJson,
+  logNetworkState,
+  testNetworkQuality,
+  useNetworkMonitoring,
+  validateNetworkBeforeSend,
+} from './networkUtils.ts';

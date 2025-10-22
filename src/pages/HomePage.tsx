@@ -1,4 +1,4 @@
-import { Bug, Clock, Code, Eye, FileEdit } from 'lucide-react';
+import { Bug, Clock, Code, Eye, FileEdit, Wifi } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { BrowserDisplay } from '../components/common/BrowserDisplay';
 import { VersionDisplay } from '../components/common/VersionDisplay';
@@ -372,6 +372,13 @@ export function HomePage() {
             >
               <Code className="w-4 h-4 mr-2" />
               API Data Test Page
+            </Button>
+            <Button
+              onClick={() => navigate(ROUTES.NETWORK_TEST)}
+              className="bg-orange-300 hover:bg-orange-400 text-orange-900"
+            >
+              <Wifi className="w-4 h-4 mr-2" />
+              Network Test Page
             </Button>
           </div>
         </div>

@@ -11,6 +11,7 @@ export const ROUTES = {
   LODASH_TEST: '/lodash-test',
   MOMENT_TEST: '/moment-test',
   API_DATA_TEST: '/api-data-test',
+  NETWORK_TEST: '/network-test',
 } as const;
 
 export type RoutePath = (typeof ROUTES)[keyof typeof ROUTES];

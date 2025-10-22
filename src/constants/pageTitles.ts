@@ -33,6 +33,9 @@ export const PAGE_TITLES = {
   /** API 데이터 처리 테스트 페이지 */
   API_DATA_TEST: 'API Data Test',
 
+  /** 네트워크 상태 모니터링 테스트 페이지 */
+  NETWORK_TEST: 'Network Test',
+
   /** 기본값 (알 수 없는 경로) */
   DEFAULT: 'PDF System',
 } as const;
@@ -58,6 +61,8 @@ export function getPageTitle(pathname: string): string {
       return PAGE_TITLES.MOMENT_TEST;
     case ROUTES.API_DATA_TEST:
       return PAGE_TITLES.API_DATA_TEST;
+    case ROUTES.NETWORK_TEST:
+      return PAGE_TITLES.NETWORK_TEST;
     case ROUTES.ROOT:
       return PAGE_TITLES.ROOT;
     default:
