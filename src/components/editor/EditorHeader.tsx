@@ -80,7 +80,6 @@ export function EditorHeader({
   onSaveTemplate,
   onLoadTemplate,
   onImportPdf,
-
 }: EditorHeaderProps) {
   const [showResetAllPagesDialog, setShowResetAllPagesDialog] = useState(false);
   const [showResetCurrentPageDialog, setShowResetCurrentPageDialog] =
@@ -94,7 +93,6 @@ export function EditorHeader({
     variant: 'default' as 'default' | 'success' | 'error',
     showLoading: false,
   });
-
 
   // ▼▼▼ 추가: 파일 선택 헬퍼
   const pickPdfFile = () => {
@@ -517,8 +515,6 @@ export function EditorHeader({
             <NetworkStatusIcon className="h-4 w-4" />
           )}
         </Button>
-
-
 
         {/* ▼▼▼ 추가: v1 파일/템플릿 버튼들 */}
         <Button

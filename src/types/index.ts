@@ -393,58 +393,112 @@ export type RequiredFields<T, K extends keyof T> = T & Required<Pick<T, K>>;
 export type DeepReadonly<T> = {
   readonly [P in keyof T]: T[P] extends object ? DeepReadonly<T[P]> : T[P];
 };
+// ============================================
+// v1 호환 뷰어/에디터 공용 JSON 스키마 (append-only)
+// ============================================
 
-// === v1 템플릿/오버레이 타입 추가 (append-only) ===
-
-export type V1OverlayType =
+/**
+ * 오버레이 요소 타입 (폼 컨트롤)
+ * - 좌표/크기는 draw 박스(프레임) 기준 비율값(0~1)
+ */
+export type OverlayType =
   | 'circleslash'
   | 'textbox'
   | 'checkbox'
   | 'calendar'
   | 'signature';
 
-export interface V1OverlayItem {
+export interface OverlayItem {
   /** 서버/문서 전역 고유 키 */
   uid: string;
   /** 페이지 내 요소 식별자 */
   id: string;
-  type: V1OverlayType;
+  type: OverlayType;
   /** draw 박스 기준 비율 좌표/크기 (0~1) */
   xPct: number;
   yPct: number;
   wPct: number;
   hPct: number;
-  /** 1-based page number */
+  /** 논리 페이지 번호 (1-based) */
   page: number;
-  /** 표시 값(선택) */
+  /** 표시/입력 값 (선택) */
   value?: string;
 }
 
-export interface V1TemplatePage {
-  page: number;
-  /** 원본 PDF 페이지 픽셀 크기 */
-  width: number;
-  height: number;
-  /** 페이지 수정 여부 */
-  isChange: 'Y' | 'N';
-  /** 절대 좌표(px)로 환산된 요소 리스트 */
-  components: (V1OverlayItem & {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  })[];
+/**
+ * 가상 페이지 첨부 요소 (이미지/텍스트/비디오)
+ * - 좌표/크기는 논리 페이지의 절대 px 기준
+ */
+export type Attachment =
+  | {
+      type: 'text';
+      text: string;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    }
+  | {
+      type: 'image';
+      src: string;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    }
+  | {
+      type: 'video';
+      src: string;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      autoplay?: boolean;
+      loop?: boolean;
+      muted?: boolean;
+      controls?: boolean;
+    };
+
+/**
+ * 템플릿 컴포넌트
+ * - OverlayItem(비율 좌표) 기반
+ * - 필요 시 절대 좌표(px) 필드도 함께 저장 가능
+ */
+export interface TemplateComponent extends OverlayItem {
+  x?: number; // px (선택)
+  y?: number; // px (선택)
+  width?: number; // px (선택)
+  height?: number; // px (선택)
 }
 
-export interface V1TemplateDoc {
+/**
+ * 템플릿 페이지
+ * - pdfPageNo: 1-based 실제 PDF 페이지 (생략/0/음수면 가상 페이지)
+ * - attachments: 가상 페이지에서만 사용 가능
+ */
+export interface TemplatePage {
+  page: number;
+  width: number; // 논리 페이지의 기준 폭(px)
+  height: number; // 논리 페이지의 기준 높이(px)
+  isChange: 'Y' | 'N';
+  components: TemplateComponent[];
+  pdfPageNo?: number; // 실제 PDF 페이지 매핑(선택)
+  attachments?: Attachment[]; // 가상 페이지 첨부(선택)
+}
+
+/**
+ * 템플릿 문서 루트
+ * - pdfInfo.canvasWidth/Height는 v2 고정 프레임(예: 520x736)과는 독립적으로
+ *   템플릿 기반의 기준 사이즈(예: 720x1020)를 기록하는 용도
+ */
+export interface TemplateDoc {
   creationDate: string;
   user: string;
   department: string;
   pdfInfo: {
     totalPages: number;
-    /** v2 고정 draw 박스 기준이면 520×736 */
     canvasWidth: number;
     canvasHeight: number;
   };
-  pages: V1TemplatePage[];
+  pages: TemplatePage[];
 }

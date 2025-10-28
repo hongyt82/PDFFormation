@@ -7,7 +7,6 @@ import {
 } from 'react';
 import { MainContainer, PDFContainer } from '../layout/BaseLayout';
 import type { ToolCategory } from './EditorHeader';
-import { DraggableComponent } from './DraggableComponent';
 import { useEditorStore } from '../../stores/editorStore';
 
 // pdf.js
@@ -15,216 +14,195 @@ import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/types/src/pdf';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.mjs?url';
 
-// v2의 tools 타입들 그대로 사용
-import { BanToolsManager } from './tools/BanTools';
-import type { BanElement } from './tools/BanTools';
-import { CircleToolsManager } from './tools/CircleTools';
-import type { CircleElement } from './tools/CircleTools';
-import { TextToolsManager } from './tools/TextTools';
-import type { TextElement } from './tools/TextTools';
-import { SignatureToolsManager } from './tools/SignatureTools';
-import type { SignatureElement } from './tools/SignatureTools';
-import { CheckboxToolsManager } from './tools/CheckboxTools';
-import type { CheckboxElement } from './tools/CheckboxTools';
-import { CalendarToolsManager } from './tools/CalendarTools';
-import type { CalendarElement } from './tools/CalendarTools';
-
-// v1 템플릿 타입 (src/types/index.ts 맨 아래에 추가해 둔 것)
+// === v1 호환 템플릿 타입 (types/index.ts에 추가해 둔 최종 스키마와 호환) ===
 import type {
-  V1OverlayItem,
-  V1OverlayType,
-  V1TemplateDoc,
-  V1TemplatePage,
+  TemplateDoc,
+  OverlayItem,
+  Attachment,
+  TemplateComponent,
 } from '../../types';
 
-interface PDFWorkspaceProps {
+// (선택) 에디터용 드래그 컴포넌트 / 각 툴 렌더 — 프로젝트 구조에 맞게 유지
+// import { DraggableComponent } from './DraggableComponent';
+// import { BanToolsManager, CircleToolsManager, TextToolsManager, SignatureToolsManager, CheckboxToolsManager, CalendarToolsManager } from './tools/...';
+
+type PDFWorkspaceProps = {
   isOverlayVisible?: boolean;
-  selectedCategory?: ToolCategory;
+  selectedCategory?: ToolCategory | null;
   selectedTool?: string;
+};
+
+// v2 기본 프레임(세로)
+const FRAME_W = 520;
+const FRAME_H = 736;
+
+// 프레임 안에서 콘텐츠(원본 페이지 or 가상페이지)를 aspect-fit
+function getPageFit(
+  viewportW: number,
+  viewportH: number,
+  BW: number,
+  BH: number
+) {
+  const s = Math.min(BW / viewportW, BH / viewportH);
+  const drawW = viewportW * s;
+  const drawH = viewportH * s;
+  const offsetX = (BW - drawW) / 2;
+  const offsetY = (BH - drawH) / 2;
+  return { drawW, drawH, offsetX, offsetY };
 }
 
-type ComponentElement =
-  | BanElement
-  | CircleElement
-  | TextElement
-  | SignatureElement
-  | CheckboxElement
-  | CalendarElement;
+type LogicalPage = {
+  page: number;
+  width: number;
+  height: number;
+  isChange?: 'Y' | 'N';
+  components?: Array<
+    Partial<OverlayItem> & {
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+    }
+  >;
+  pdfPageNo?: number; // 1-based 실제 PDF 페이지, <=0 또는 생략이면 가상페이지
+  attachments?: Attachment[];
+};
 
-// 고정 뷰프레임 사이즈(v2 규격)
-const BOX_W = 520;
-const BOX_H = 736;
+export const PDFWorkspace = forwardRef(function PDFWorkspace(
+  {
+    isOverlayVisible = false,
+    // selectedCategory,
+    // selectedTool,
+  }: PDFWorkspaceProps,
+  ref
+) {
+  const { currentPage } = useEditorStore();
 
-// 원본 페이지를 BOX_W×BOX_H 안에 맞추는 계산
-function aspectFit(innerW: number, innerH: number, boxW = BOX_W, boxH = BOX_H) {
-  const s = Math.min(boxW / innerW, boxH / innerH);
-  const drawW = innerW * s;
-  const drawH = innerH * s;
-  return {
-    drawW,
-    drawH,
-    offsetX: (boxW - drawW) / 2,
-    offsetY: (boxH - drawH) / 2,
-    scale: s,
-  };
-}
+  // ===== PDF 상태 =====
+  const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
+  const [pdfNumPages, setPdfNumPages] = useState(0);
+  const [fileUrl, setFileUrl] = useState<string | null>(null);
 
-// v2 타입 → v1 오버레이 타입 매핑
-function mapV2ToV1Type(v2type: string): V1OverlayType {
-  if (v2type.startsWith('text-')) return 'textbox';
-  if (v2type.startsWith('checkbox-')) return 'checkbox';
-  if (v2type.startsWith('calendar-')) return 'calendar';
-  if (v2type.startsWith('signature-')) return 'signature';
-  if (v2type.startsWith('ban-') || v2type.startsWith('circle-'))
-    return 'circleslash';
-  // 기본값
-  return 'textbox';
-}
+  // ===== v1 논리 페이지 + 오버레이 =====
+  const [vPages, setVPages] = useState<LogicalPage[] | null>(null);
+  const [overlaysByPage, setOverlaysByPage] = useState<
+    Record<number, OverlayItem[]>
+  >({});
 
-// v1 템플릿 JSON 빌드 (간단 버전: 현재 수집된 overlays만 사용)
-function buildV1TemplateDoc(
-  overlays: V1OverlayItem[],
-  totalPages: number,
-  pageSizeByPage: Record<number, { w: number; h: number }>
-): V1TemplateDoc {
-  const pages: V1TemplatePage[] = [];
-  for (let i = 1; i <= Math.max(1, totalPages); i++) {
-    const base = pageSizeByPage[i] || { w: 720, h: 1020 }; // 원본 페이지 크기 정보가 없으면 기본
-    const compsForPage = overlays.filter(o => o.page === i);
-    pages.push({
-      page: i,
-      width: base.w,
-      height: base.h,
-      isChange: compsForPage.length > 0 ? 'Y' : 'N',
-      components: compsForPage.map(o => ({
-        ...o,
-        // 퍼센트 → 절대값(원본 페이지 기준)도 포함
-        x: Math.round(o.xPct * base.w),
-        y: Math.round(o.yPct * base.h),
-        width: Math.round(o.wPct * base.w),
-        height: Math.round(o.hPct * base.h),
-      })),
-    });
-  }
+  // ===== 프레임/드로우 영역 =====
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const renderTaskRef = useRef<{ cancel: () => void } | null>(null);
 
-  return {
-    creationDate: new Date().toISOString(),
-    user: 'editor',
-    department: 'default',
-    pdfInfo: {
-      totalPages: Math.max(1, totalPages),
-      canvasWidth: 720,
-      canvasHeight: 1020,
-    },
-    pages,
-  };
-}
+  // 현재 “프레임” 크기 (세로/가로 자동 전환)
+  const [frame, setFrame] = useState<{ w: number; h: number }>({
+    w: FRAME_W,
+    h: FRAME_H,
+  });
+  // 현재 draw 박스(프레임 내부 실제 렌더 영역)
+  const [fit, setFit] = useState({
+    drawW: FRAME_W,
+    drawH: FRAME_H,
+    offsetX: 0,
+    offsetY: 0,
+  });
 
-const PDFWorkspace = forwardRef<any, PDFWorkspaceProps>(
-  (
-    {
-      isOverlayVisible = false,
-      selectedCategory,
-      selectedTool,
-    }: PDFWorkspaceProps,
-    ref
-  ) => {
-    const renderCount = useRef(0);
-    renderCount.current += 1;
+  // ===== pdf.js 워커 설정 =====
+  useEffect(() => {
+    (pdfjsLib as any).GlobalWorkerOptions.workerSrc = workerSrc;
+  }, []);
 
-    const { currentPage, addComponent, removeComponent } = useEditorStore();
+  // ===== PDF 로드 =====
+  useEffect(() => {
+    let mounted = true;
+    const url = fileUrl ?? '/sample_pdf/sample-1mb.pdf';
+    (async () => {
+      try {
+        const task = (pdfjsLib as any).getDocument(url);
+        const doc: PDFDocumentProxy = await task.promise;
+        if (!mounted) return;
+        setPdfDoc(doc);
+        setPdfNumPages(doc.numPages);
+        // PDF 갈아끼우면 JSON 상태 리셋
+        setVPages(null);
+        setOverlaysByPage({});
+      } catch (e) {
+        console.error('[PDFWorkspace] PDF load error', e);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [fileUrl]);
 
-    // 오버레이 상태(v2 타입 유지)
-    const [components, setComponents] = useState<ComponentElement[]>([]);
+  // 총 페이지(논리 페이지가 있으면 그것을 우선)
+  const totalPages = vPages?.length ? vPages.length : pdfNumPages;
+  const pageNo = Math.min(
+    Math.max(currentPage || 1, 1),
+    Math.max(1, totalPages)
+  );
 
-    // ===== v1용 수집 상태 =====
-    const [v1Overlays, setV1Overlays] = useState<V1OverlayItem[]>([]);
-    const [pageSizeByPage, setPageSizeByPage] = useState<
-      Record<number, { w: number; h: number }>
-    >({});
+  // ===== 현재 페이지 렌더 (실제/가상 분기 + 가로/세로 프레임 전환) =====
+  useEffect(() => {
+    if (!pdfDoc) return;
 
-    // ===== v1 기능 이식: pdf.js로 PDF 렌더 =====
-    useEffect(() => {
-      (pdfjsLib as any).GlobalWorkerOptions.workerSrc = workerSrc;
-    }, []);
+    const render = async () => {
+      try {
+        renderTaskRef.current?.cancel();
+      } catch {
+        /* noop: ignore render cancel error */
+      }
+      renderTaskRef.current = null;
 
-    const canvasRef = useRef<HTMLCanvasElement | null>(null);
-    const renderTaskRef = useRef<{ cancel: () => void } | null>(null);
-    const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
-    const [numPages, setNumPages] = useState(0);
-    const [fit, setFit] = useState({
-      drawW: BOX_W,
-      drawH: BOX_H,
-      offsetX: 0,
-      offsetY: 0,
-      scale: 1,
-    });
-    const [fileUrl, setFileUrl] = useState<string | null>(null);
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
 
-    // 1) PDF 로드 (샘플 파일 or 파일 교체)
-    useEffect(() => {
-      let mounted = true;
-      const url = fileUrl ?? '/sample_pdf/sample-1mb.pdf';
-      (async () => {
-        try {
-          const task = (pdfjsLib as any).getDocument(url);
-          const doc: PDFDocumentProxy = await task.promise;
-          if (!mounted) return;
-          setPdfDoc(doc);
-          setNumPages(doc.numPages);
-        } catch (err) {
-          console.error('[PDFWorkspace] PDF load error', err);
-        }
-      })();
-      return () => {
-        mounted = false;
-      };
-    }, [fileUrl]);
+      // 논리/실제 판별
+      const hasVP = Array.isArray(vPages) && vPages.length > 0;
+      const lp = hasVP ? vPages![pageNo - 1] : undefined;
+      const mappedNo =
+        lp && typeof lp.pdfPageNo === 'number' && lp.pdfPageNo > 0
+          ? Math.min(Math.max(1, lp.pdfPageNo), pdfDoc.numPages)
+          : null;
+      const isVirtual = hasVP && !mappedNo;
 
-    // 2) 현재 페이지 렌더
-    useEffect(() => {
-      if (!pdfDoc) return;
-      const pageNum = Math.min(Math.max(currentPage || 1, 1), pdfDoc.numPages);
+      // 프레임을 가로/세로로 전환 (v1과 동일 UX)
+      let frameW = FRAME_W;
+      let frameH = FRAME_H;
 
-      const render = async () => {
-        try {
-          renderTaskRef.current?.cancel();
-        } catch {
-          /* noop */
-        }
-        renderTaskRef.current = null;
-
-        const page: PDFPageProxy = await pdfDoc.getPage(pageNum);
+      if (!isVirtual) {
+        // 실제 PDF 페이지
+        const realNo =
+          mappedNo ?? Math.min(Math.max(pageNo, 1), pdfDoc.numPages);
+        const page: PDFPageProxy = await pdfDoc.getPage(realNo);
         const vp = page.getViewport({ scale: 1 });
+        const isLandscape = vp.width > vp.height;
+        if (isLandscape) {
+          frameW = FRAME_H; // swap
+          frameH = FRAME_W;
+        }
+        setFrame({ w: frameW, h: frameH });
 
-        // 원본 페이지 크기 저장 (템플릿 변환 시 필요)
-        setPageSizeByPage(prev => ({
-          ...prev,
-          [pageNum]: { w: Math.round(vp.width), h: Math.round(vp.height) },
-        }));
-
-        const fitBox = aspectFit(vp.width, vp.height);
-        setFit(fitBox);
-
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-
+        // canvas 사이즈 고정
         const dpr = window.devicePixelRatio || 1;
-        canvas.style.width = `${BOX_W}px`;
-        canvas.style.height = `${BOX_H}px`;
-        canvas.width = Math.floor(BOX_W * dpr);
-        canvas.height = Math.floor(BOX_H * dpr);
+        canvas.style.width = `${frameW}px`;
+        canvas.style.height = `${frameH}px`;
+        canvas.width = Math.floor(frameW * dpr);
+        canvas.height = Math.floor(frameH * dpr);
 
-        const scale = fitBox.drawW / vp.width;
+        // draw 박스
+        const f = getPageFit(vp.width, vp.height, frameW, frameH);
+        setFit(f);
+
+        // 변환행렬
         const transform: [number, number, number, number, number, number] = [
-          scale * dpr,
+          (f.drawW / vp.width) * dpr,
           0,
           0,
-          scale * dpr,
-          fitBox.offsetX * dpr,
-          fitBox.offsetY * dpr,
+          (f.drawH / vp.height) * dpr,
+          f.offsetX * dpr,
+          f.offsetY * dpr,
         ];
 
         const task: any = (page as any).render({
@@ -236,521 +214,447 @@ const PDFWorkspace = forwardRef<any, PDFWorkspaceProps>(
         try {
           await task.promise;
         } catch {
-          /* noop */
+          /* noop: render canceled or unmounted */
         } finally {
           renderTaskRef.current = null;
         }
-      };
-
-      void render();
-      const onResize = () => void render();
-      window.addEventListener('resize', onResize);
-      return () => {
-        window.removeEventListener('resize', onResize);
-        try {
-          renderTaskRef.current?.cancel();
-        } catch {
-          /* noop */
+      } else {
+        // 가상 페이지
+        const W = lp?.width || 720;
+        const H = lp?.height || 1020;
+        const isLandscape = W > H;
+        if (isLandscape) {
+          frameW = FRAME_H;
+          frameH = FRAME_W;
         }
-      };
-    }, [pdfDoc, currentPage]);
+        setFrame({ w: frameW, h: frameH });
 
-    // ===== v2 원래 동작: 도구 선택 시 컴포넌트 생성 + v1 오버레이도 기록 =====
-    useEffect(() => {
-      if (!isOverlayVisible || !selectedCategory || !selectedTool) return;
+        const dpr = window.devicePixelRatio || 1;
+        canvas.style.width = `${frameW}px`;
+        canvas.style.height = `${frameH}px`;
+        canvas.width = Math.floor(frameW * dpr);
+        canvas.height = Math.floor(frameH * dpr);
 
-      const page = currentPage || 1;
-      const defaultX = 20;
-      const defaultY = 40;
+        const f = getPageFit(W, H, frameW, frameH);
+        setFit(f);
 
-      let newComponent: ComponentElement | null = null;
-
-      switch (selectedCategory) {
-        case 'ban':
-          switch (selectedTool) {
-            case 'ban-circle':
-              newComponent = BanToolsManager.createBanCircle(
-                defaultX,
-                defaultY,
-                40
-              );
-              break;
-            case 'ban-square':
-              newComponent = BanToolsManager.createBanSquare(
-                defaultX,
-                defaultY,
-                40,
-                40
-              );
-              break;
-            case 'ban-line':
-              newComponent = BanToolsManager.createBanLine(
-                defaultX,
-                defaultY,
-                60
-              );
-              break;
-            case 'ban-cross':
-              newComponent = BanToolsManager.createBanCross(
-                defaultX,
-                defaultY,
-                30
-              );
-              break;
-          }
-          break;
-
-        case 'circle':
-          switch (selectedTool) {
-            case 'circle-outline':
-              newComponent = CircleToolsManager.createCircleOutline(
-                defaultX,
-                defaultY,
-                40
-              );
-              break;
-            case 'circle-filled':
-              newComponent = CircleToolsManager.createCircleFilled(
-                defaultX,
-                defaultY,
-                40
-              );
-              break;
-            case 'circle-dot':
-              newComponent = CircleToolsManager.createCircleDot(
-                defaultX,
-                defaultY,
-                8
-              );
-              break;
-            case 'circle-ring':
-              newComponent = CircleToolsManager.createCircleRing(
-                defaultX,
-                defaultY,
-                25
-              );
-              break;
-          }
-          break;
-
-        case 'textbox':
-          switch (selectedTool) {
-            case 'text-input':
-              newComponent = TextToolsManager.createTextInput(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'text-bold':
-              newComponent = TextToolsManager.createBoldText(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'text-italic':
-              newComponent = TextToolsManager.createItalicText(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'text-underline':
-              newComponent = TextToolsManager.createUnderlineText(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'text-align-left':
-              newComponent = TextToolsManager.createLeftAlignText(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'text-align-center':
-              newComponent = TextToolsManager.createCenterAlignText(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'text-align-right':
-              newComponent = TextToolsManager.createRightAlignText(
-                defaultX,
-                defaultY
-              );
-              break;
-          }
-          break;
-
-        case 'signature':
-          switch (selectedTool) {
-            case 'signature-pen':
-              newComponent = SignatureToolsManager.createPenSignature(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'signature-text':
-              newComponent = SignatureToolsManager.createTextSignature(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'signature-draw':
-              newComponent = SignatureToolsManager.createDrawSignature(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'signature-stamp':
-              newComponent = SignatureToolsManager.createStampSignature(
-                defaultX,
-                defaultY
-              );
-              break;
-          }
-          break;
-
-        case 'checkbox':
-          switch (selectedTool) {
-            case 'checkbox-empty':
-              newComponent = CheckboxToolsManager.createEmptyCheckbox(
-                defaultX,
-                defaultY,
-                24
-              );
-              break;
-            case 'checkbox-checked':
-              newComponent = CheckboxToolsManager.createCheckedCheckbox(
-                defaultX,
-                defaultY,
-                24
-              );
-              break;
-            case 'checkbox-check':
-              newComponent = CheckboxToolsManager.createCheckMark(
-                defaultX,
-                defaultY,
-                16
-              );
-              break;
-            case 'checkbox-cross':
-              newComponent = CheckboxToolsManager.createCrossMark(
-                defaultX,
-                defaultY,
-                16
-              );
-              break;
-          }
-          break;
-
-        case 'calendar':
-          switch (selectedTool) {
-            case 'calendar-full':
-              newComponent = CalendarToolsManager.createFullCalendar(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'calendar-days':
-              newComponent = CalendarToolsManager.createDatePicker(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'calendar-range':
-              newComponent = CalendarToolsManager.createDateRange(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'calendar-clock':
-              newComponent = CalendarToolsManager.createTimePicker(
-                defaultX,
-                defaultY
-              );
-              break;
-          }
-          break;
+        // 흰 배경
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, frameW, frameH);
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, frameW, frameH);
+        ctx.restore();
       }
-
-      if (newComponent) {
-        // v2 화면 요소 추가
-        setComponents(prev => [...prev, newComponent as ComponentElement]);
-        addComponent(currentPage, newComponent as ComponentElement);
-
-        // v1 오버레이로도 기록 (퍼센트 좌표)
-        const v1type = mapV2ToV1Type(newComponent.type);
-        const x = newComponent.x ?? defaultX;
-        const y = newComponent.y ?? defaultY;
-        const w = newComponent.width ?? 40;
-        const h = newComponent.height ?? 40;
-
-        const xPct = fit.drawW ? x / fit.drawW : 0;
-        const yPct = fit.drawH ? y / fit.drawH : 0;
-        const wPct = fit.drawW ? w / fit.drawW : 0;
-        const hPct = fit.drawH ? h / fit.drawH : 0;
-
-        setV1Overlays(prev => [
-          ...prev,
-          {
-            uid: `${v1type}-${Date.now()}-${Math.random()}`,
-            id: String(newComponent.id),
-            type: v1type,
-            page,
-            xPct,
-            yPct,
-            wPct,
-            hPct,
-            value: '',
-          },
-        ]);
-      }
-    }, [
-      selectedTool,
-      selectedCategory,
-      isOverlayVisible,
-      currentPage,
-      addComponent,
-      fit.drawW,
-      fit.drawH,
-    ]);
-
-    // 삭제 핸들러 (v2 유지 + v1에도 반영)
-    const handleDeleteComponent = (id: string) => {
-      setComponents(prev => prev.filter(c => c.id !== id));
-      removeComponent(currentPage, id);
-      setV1Overlays(prev => prev.filter(o => o.id !== String(id)));
     };
 
-    // ====== 외부로 노출될 메서드 (EditorPage에서 wsRef로 호출) ======
-    const saveTemplateToFile = () => {
-      const total = numPages || 1;
-      const json = buildV1TemplateDoc(v1Overlays, total, pageSizeByPage);
-      const dataStr = JSON.stringify(json, null, 2);
-      const blob = new Blob([dataStr], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `template-${new Date()
-        .toISOString()
-        .slice(0, 19)
-        .replace(/:/g, '-')}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      console.log('� [PDFWorkspace] 템플릿 저장 완료:', a.download);
-    };
-
-    const loadTemplateFromFile = async (file: File) => {
+    void render();
+    const onResize = () => void render();
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
       try {
-        const txt = await file.text();
-        const json = JSON.parse(txt) as V1TemplateDoc;
+        renderTaskRef.current?.cancel();
+      } catch {
+        /* noop */
+      }
+    };
+  }, [pdfDoc, pageNo, vPages]);
 
-        // 간단 복원: 현재 페이지의 overlay 컨테이너 좌표계(퍼센트)를 사용
-        const overlays: V1OverlayItem[] = [];
-        const sizeMap: Record<number, { w: number; h: number }> = {
-          ...pageSizeByPage,
-        };
+  // ===== 오버레이/첨부 계산 =====
+  const overlays = overlaysByPage[pageNo] || [];
+  const attachments: Attachment[] = vPages?.[pageNo - 1]?.attachments || [];
+  const logicalSize = {
+    w: vPages?.[pageNo - 1]?.width || 720,
+    h: vPages?.[pageNo - 1]?.height || 1020,
+  };
 
-        json.pages.forEach(pg => {
-          const W = pg.width || 720;
-          const H = pg.height || 1020;
-          sizeMap[pg.page] = { w: W, h: H };
-          (pg.components || []).forEach(c => {
-            const xPct =
-              typeof (c as any).xPct === 'number' ? (c as any).xPct : c.x / W;
-            const yPct =
-              typeof (c as any).yPct === 'number' ? (c as any).yPct : c.y / H;
-            const wPct =
-              typeof (c as any).wPct === 'number'
-                ? (c as any).wPct
-                : c.width / W;
-            const hPct =
-              typeof (c as any).hPct === 'number'
-                ? (c as any).hPct
-                : c.height / H;
+  // ===== 템플릿 I/O 노출 (EditorHeader에서 wsRef로 호출) =====
+  // 저장: 현재 overlaysByPage + vPages 정보를 TemplateDoc으로 직렬화 (값 포함)
+  const buildTemplateJson = (): TemplateDoc => {
+    const pages: TemplateDoc['pages'] = [];
+    const total = vPages?.length ? vPages.length : pdfNumPages || 1;
 
-            overlays.push({
-              uid: `${c.type}-${Date.now()}-${Math.random()}`,
-              id: String(c.id ?? overlays.length + 1),
-              type: c.type as V1OverlayType,
-              page: pg.page,
-              xPct,
-              yPct,
-              wPct,
-              hPct,
-              value: (c as any).value ?? '',
-            });
+    for (let i = 1; i <= total; i++) {
+      const lp = vPages?.[i - 1];
+      const W = lp?.width || logicalSize.w || 720;
+      const H = lp?.height || logicalSize.h || 1020;
+
+      const pageOverlays = overlaysByPage[i] ?? [];
+
+      const comps: TemplateComponent[] = pageOverlays.map(o => ({
+        uid: o.uid,
+        id: o.id,
+        type: o.type,
+        xPct: o.xPct,
+        yPct: o.yPct,
+        wPct: o.wPct,
+        hPct: o.hPct,
+        page: o.page,
+        value: o.value ?? '',
+        // px 절대좌표 동시 저장(옵션)
+        x: Math.round(o.xPct * W),
+        y: Math.round(o.yPct * H),
+        width: Math.round(o.wPct * W),
+        height: Math.round(o.hPct * H),
+      }));
+
+      pages.push({
+        page: i,
+        width: W,
+        height: H,
+        isChange: comps.length > 0 ? 'Y' : 'N',
+        pdfPageNo: typeof lp?.pdfPageNo === 'number' ? lp.pdfPageNo : -1,
+        attachments: lp?.attachments ?? [],
+        components: comps, // ← 불필요한 캐스팅 제거
+      });
+    }
+
+    return {
+      creationDate: new Date().toISOString(),
+      user: 'editor',
+      department: 'default',
+      pdfInfo: {
+        totalPages: total,
+        canvasWidth: FRAME_W,
+        canvasHeight: FRAME_H,
+      },
+      pages,
+    };
+  };
+
+  const saveTemplateToFile = () => {
+    const data = buildTemplateJson();
+    const blob = new Blob([JSON.stringify(data, null, 2)], {
+      type: 'application/json',
+    });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `template_${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(a.href);
+    console.log('[PDFWorkspace] 템플릿 저장 완료:', a.download);
+  };
+
+  const loadTemplateFromFile = async (file: File) => {
+    try {
+      const txt = await file.text();
+      const json = JSON.parse(txt) as TemplateDoc;
+
+      const lp: LogicalPage[] = (json.pages || []).map((p, i) => ({
+        page: Number(p.page) || i + 1,
+        width: Number(p.width) || 720,
+        height: Number(p.height) || 1020,
+        isChange: p.isChange === 'Y' ? 'Y' : 'N',
+        components: p.components,
+        pdfPageNo: typeof p.pdfPageNo === 'number' ? p.pdfPageNo : undefined,
+        attachments: Array.isArray(p.attachments) ? p.attachments : [],
+      }));
+      setVPages(lp);
+
+      const map: Record<number, OverlayItem[]> = {};
+      lp.forEach(pg => {
+        const W = pg.width || 720;
+        const H = pg.height || 1020;
+        (pg.components ?? []).forEach((c, idx) => {
+          const xPct = typeof c.xPct === 'number' ? c.xPct : (c.x ?? 0) / W;
+          const yPct = typeof c.yPct === 'number' ? c.yPct : (c.y ?? 0) / H;
+          const wPct = typeof c.wPct === 'number' ? c.wPct : (c.width ?? 0) / W;
+          const hPct =
+            typeof c.hPct === 'number' ? c.hPct : (c.height ?? 0) / H;
+
+          (map[pg.page] ||= []).push({
+            uid: `${c.type ?? 'textbox'}-${Date.now()}-${Math.random()}`,
+            id: String(c.id ?? `${pg.page}-${idx + 1}`),
+            type: (c.type as OverlayItem['type']) ?? 'textbox',
+            page: pg.page,
+            xPct: Math.max(0, Math.min(1, xPct)),
+            yPct: Math.max(0, Math.min(1, yPct)),
+            wPct: Math.max(0.01, Math.min(1, wPct)),
+            hPct: Math.max(0.01, Math.min(1, hPct)),
+            value: typeof c.value === 'string' ? c.value : '',
           });
         });
+      });
+      setOverlaysByPage(map);
 
-        setV1Overlays(overlays);
-        setPageSizeByPage(sizeMap);
+      console.log('[PDFWorkspace] 템플릿 불러오기 완료:', {
+        logicalPages: lp.length,
+        controls: Object.values(map).reduce((a, b) => a + b.length, 0),
+      });
+    } catch (e) {
+      console.error('❌ [PDFWorkspace] 템플릿 불러오기 실패', e);
+    }
+  };
 
-        console.log('� [PDFWorkspace] 템플릿 불러오기 완료:', {
-          pages: json.pages.length,
-          overlays: overlays.length,
-        });
-      } catch (e) {
-        console.error('❌ [PDFWorkspace] 템플릿 불러오기 실패', e);
-      }
-    };
+  const importPdfFile = (file: File) => {
+    const url = URL.createObjectURL(file);
+    setFileUrl(url);
+    console.log('[PDFWorkspace] PDF 파일 교체 로드:', file.name);
+  };
 
-    const importPdfFile = (file: File) => {
-      const url = URL.createObjectURL(file);
-      setFileUrl(url);
-      console.log('� [PDFWorkspace] PDF 파일 교체 로드:', file.name);
-    };
+  useImperativeHandle(ref, () => ({
+    saveTemplateToFile,
+    loadTemplateFromFile,
+    importPdfFile,
+  }));
 
-    useImperativeHandle(ref, () => ({
-      saveTemplateToFile,
-      loadTemplateFromFile,
-      importPdfFile,
-    }));
+  // ===== 렌더 =====
+  return (
+    <MainContainer>
+      <div className="relative" style={{ width: frame.w, height: frame.h }}>
+        {/* PDF 배경 */}
+        <PDFContainer>
+          <canvas
+            ref={canvasRef}
+            style={{ width: frame.w, height: frame.h, display: 'block' }}
+          />
+        </PDFContainer>
 
-    // 렌더
-    return (
-      <MainContainer>
-        <div className="relative" style={{ width: BOX_W, height: BOX_H }}>
-          {/* PDF 배경: v1 렌더 적용 */}
-          <PDFContainer>
-            <canvas
-              ref={canvasRef}
-              style={{ width: BOX_W, height: BOX_H, display: 'block' }}
-            />
-          </PDFContainer>
+        {/* 페이지 표시 */}
+        <div
+          style={{
+            position: 'absolute',
+            left: 8,
+            top: 8,
+            fontSize: 11,
+            color: '#2563eb',
+            background: 'rgba(59,130,246,.08)',
+            padding: '2px 6px',
+            borderRadius: 6,
+          }}
+        >
+          page {pageNo} / {totalPages || '?'}
+        </div>
 
-          {/* 페이지 표시 */}
+        {/* 입력 오버레이 (draw 박스 기준) */}
+        {isOverlayVisible && (
           <div
+            className="absolute"
             style={{
-              position: 'absolute',
-              left: 8,
-              top: 8,
-              fontSize: 11,
-              color: '#2563eb',
-              background: 'rgba(59,130,246,.08)',
-              padding: '2px 6px',
-              borderRadius: 6,
+              left: fit.offsetX,
+              top: fit.offsetY,
+              width: fit.drawW,
+              height: fit.drawH,
+              pointerEvents: 'none',
             }}
           >
-            page{' '}
-            {Math.min(Math.max(currentPage || 1, 1), Math.max(1, numPages))} /{' '}
-            {numPages || '?'}
-          </div>
+            {(overlays || []).map(o => {
+              const left = o.xPct * fit.drawW;
+              const top = o.yPct * fit.drawH;
+              const w = o.wPct * fit.drawW;
+              const h = o.hPct * fit.drawH;
 
-          {/* 오버레이: v2 기존 구조 그대로 */}
-          {isOverlayVisible && (
-            <div
-              className="absolute transition-all duration-300 overlay-active"
-              style={{
-                left: fit.offsetX,
-                top: fit.offsetY,
-                width: fit.drawW,
-                height: fit.drawH,
-                borderRadius: 4,
+              const style: React.CSSProperties = {
+                position: 'absolute',
+                left,
+                top,
+                width: w,
+                height: h,
                 pointerEvents: 'auto',
-                outline: '1px dashed #ddd',
-              }}
-            >
-              {/* 상태 안내 */}
-              <div className="absolute top-2 left-2 text-xs font-medium text-amber-800 bg-amber-100 px-2 py-1 rounded z-10 pointer-events-none">
-                오버레이 활성 ({components.length}개 컴포넌트)
-              </div>
+              };
 
-              {/* 드래그 가능한 컴포넌트 */}
-              {components.map(component => (
-                <DraggableComponent
-                  key={component.id}
-                  id={component.id}
-                  initialX={component.x}
-                  initialY={component.y}
-                  initialWidth={component.width}
-                  initialHeight={component.height}
-                  pageNumber={currentPage}
-                  onDelete={() => handleDeleteComponent(component.id)}
-                  resizable={false}
-                >
-                  {renderComponent(component)}
-                </DraggableComponent>
-              ))}
+              if (o.type === 'textbox') {
+                return (
+                  <input
+                    key={o.uid}
+                    defaultValue={o.value || ''}
+                    style={{
+                      ...style,
+                      padding: '4px 6px',
+                      fontSize: 13,
+                      border: '1px solid #ddd',
+                      borderRadius: 4,
+                      background: 'rgba(255,255,255,.98)',
+                    }}
+                  />
+                );
+              }
 
-              {/* 오버레이 안내 */}
-              {components.length === 0 && !selectedCategory && (
-                <div className="absolute inset-0 flex items-center justify-center text-center pointer-events-none">
-                  <div className="bg-white/90 backdrop-blur-sm px-4 py-3 rounded-lg border border-amber-200 shadow-lg">
-                    <div className="text-sm font-medium text-amber-800 mb-1">
-                      오버레이 모드
-                    </div>
-                    <div className="text-xs text-amber-700">
-                      헤더에서 도구를 선택하면 좌측 상단에 컴포넌트가 생성됩니다
-                    </div>
-                    <div className="text-xs text-amber-600 mt-1">
-                      드래그하여 원하는 위치로 이동할 수 있습니다
-                    </div>
+              if (o.type === 'checkbox') {
+                const size = Math.min(w, h, 28);
+                return (
+                  <input
+                    key={o.uid}
+                    type="checkbox"
+                    defaultChecked={
+                      o.value === 'y' || o.value === 'Y' || o.value === 'true'
+                    }
+                    style={{
+                      ...style,
+                      width: size,
+                      height: size,
+                      background: 'white',
+                    }}
+                  />
+                );
+              }
+
+              if (o.type === 'calendar') {
+                return (
+                  <input
+                    key={o.uid}
+                    type="date"
+                    defaultValue={o.value || ''}
+                    style={{
+                      ...style,
+                      padding: '4px 6px',
+                      fontSize: 13,
+                      border: '1px solid #ddd',
+                      borderRadius: 4,
+                      background: 'rgba(255,255,255,.98)',
+                    }}
+                  />
+                );
+              }
+
+              if (o.type === 'signature') {
+                return (
+                  <div
+                    key={o.uid}
+                    style={{
+                      ...style,
+                      border: '1px dashed #999',
+                      borderRadius: 6,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: 12,
+                      color: '#666',
+                      background: 'rgba(255,255,255,.6)',
+                    }}
+                  >
+                    서명
                   </div>
+                );
+              }
+
+              // circleslash / 기타
+              const size = Math.min(w, h);
+              return (
+                <div
+                  key={o.uid}
+                  style={{ ...style, width: size, height: size, color: '#111' }}
+                >
+                  <svg viewBox="0 0 100 100" width="100%" height="100%">
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r="40"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="8"
+                    />
+                    <line
+                      x1="20"
+                      y1="80"
+                      x2="80"
+                      y2="20"
+                      stroke="currentColor"
+                      strokeWidth="10"
+                      strokeLinecap="round"
+                    />
+                  </svg>
                 </div>
-              )}
-            </div>
-          )}
-        </div>
-      </MainContainer>
-    );
-  }
-);
+              );
+            })}
 
-PDFWorkspace.displayName = 'PDFWorkspace';
+            {/* 가상 페이지 첨부 미리보기 */}
+            {attachments.map((a, idx) => {
+              const sx = fit.drawW / (logicalSize.w || 720);
+              const sy = fit.drawH / (logicalSize.h || 1020);
+              const left = Math.round((a.x || 0) * sx);
+              const top = Math.round((a.y || 0) * sy);
+              const width = Math.round((a.width || 0) * sx);
+              const height = Math.round((a.height || 0) * sy);
 
-// 타입별 렌더 (v2 유지)
-function renderComponent(component: ComponentElement) {
-  switch (component.type) {
-    case 'ban-circle':
-    case 'ban-square':
-    case 'ban-line':
-    case 'ban-cross':
-      return BanToolsManager.renderBanElement(component as BanElement);
+              if (a.type === 'image') {
+                return (
+                  <div
+                    key={`att-${idx}`}
+                    style={{
+                      position: 'absolute',
+                      left,
+                      top,
+                      width,
+                      height,
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    <img
+                      src={a.src}
+                      alt="attachment"
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'contain',
+                        display: 'block',
+                      }}
+                    />
+                  </div>
+                );
+              }
 
-    case 'circle-outline':
-    case 'circle-filled':
-    case 'circle-dot':
-    case 'circle-ring':
-      return CircleToolsManager.renderCircleElement(component as CircleElement);
+              if (a.type === 'video') {
+                return (
+                  <div
+                    key={`att-${idx}`}
+                    style={{
+                      position: 'absolute',
+                      left,
+                      top,
+                      width,
+                      height,
+                      pointerEvents: 'auto',
+                    }}
+                  >
+                    <video
+                      src={a.src}
+                      width={width}
+                      height={height}
+                      controls={a.controls ?? true}
+                      autoPlay={a.autoplay ?? false}
+                      loop={a.loop ?? false}
+                      muted={a.muted ?? true}
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'contain',
+                        display: 'block',
+                        borderRadius: 4,
+                      }}
+                    />
+                  </div>
+                );
+              }
 
-    case 'text-input':
-    case 'text-bold':
-    case 'text-italic':
-    case 'text-underline':
-    case 'text-align-left':
-    case 'text-align-center':
-    case 'text-align-right':
-      return TextToolsManager.renderTextElement(component as TextElement);
-
-    case 'signature-pen':
-    case 'signature-text':
-    case 'signature-draw':
-    case 'signature-stamp':
-      return SignatureToolsManager.renderSignatureElement(
-        component as SignatureElement
-      );
-
-    case 'checkbox-empty':
-    case 'checkbox-checked':
-    case 'checkbox-check':
-    case 'checkbox-cross':
-      return CheckboxToolsManager.renderCheckboxElement(
-        component as CheckboxElement
-      );
-
-    case 'calendar-full':
-    case 'calendar-days':
-    case 'calendar-clock':
-    case 'calendar-range':
-      return CalendarToolsManager.renderCalendarElement(
-        component as CalendarElement
-      );
-
-    default:
-      return <div>Unknown Component</div>;
-  }
-}
-
-export { PDFWorkspace };
+              // text
+              return (
+                <div
+                  key={`att-${idx}`}
+                  style={{
+                    position: 'absolute',
+                    left,
+                    top,
+                    width,
+                    height,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-start',
+                    color: '#333',
+                    fontSize: 14,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {'text' in a ? a.text : ''}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </MainContainer>
+  );
+});
