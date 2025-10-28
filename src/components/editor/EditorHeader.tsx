@@ -53,6 +53,11 @@ interface EditorHeaderProps {
   onSaveCurrentPageJSON?: () => void;
   isPersistEnabled?: boolean;
   onTogglePersist?: () => void;
+
+  // ▼▼▼ 추가: v1 템플릿/파일 액션 콜백
+  onSaveTemplate?: () => void;
+  onLoadTemplate?: (file: File) => void;
+  onImportPdf?: (file: File) => void;
 }
 
 export function EditorHeader({
@@ -70,6 +75,12 @@ export function EditorHeader({
   onSaveCurrentPageJSON,
   isPersistEnabled = true,
   onTogglePersist,
+
+  // ▼▼▼ 추가된 콜백들
+  onSaveTemplate,
+  onLoadTemplate,
+  onImportPdf,
+
 }: EditorHeaderProps) {
   const [showResetAllPagesDialog, setShowResetAllPagesDialog] = useState(false);
   const [showResetCurrentPageDialog, setShowResetCurrentPageDialog] =
@@ -83,6 +94,30 @@ export function EditorHeader({
     variant: 'default' as 'default' | 'success' | 'error',
     showLoading: false,
   });
+
+
+  // ▼▼▼ 추가: 파일 선택 헬퍼
+  const pickPdfFile = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/pdf';
+    input.onchange = () => {
+      const f = input.files?.[0];
+      if (f) onImportPdf?.(f);
+    };
+    input.click();
+  };
+
+  const pickJsonFile = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/json';
+    input.onchange = () => {
+      const f = input.files?.[0];
+      if (f) onLoadTemplate?.(f);
+    };
+    input.click();
+  };
 
   // 네트워크 상태 모니터링
   const { isOnline, quality } = useNetworkMonitoring();
@@ -481,6 +516,37 @@ export function EditorHeader({
           ) : (
             <NetworkStatusIcon className="h-4 w-4" />
           )}
+        </Button>
+
+
+
+        {/* ▼▼▼ 추가: v1 파일/템플릿 버튼들 */}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={pickPdfFile}
+          className="text-white hover:bg-white/20 transition-colors px-3 py-1"
+          title="PDF 파일 불러오기"
+        >
+          PDF 불러오기
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={pickJsonFile}
+          className="text-white hover:bg-white/20 transition-colors px-3 py-1"
+          title="JSON 템플릿 불러오기"
+        >
+          JSON 불러오기
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onSaveTemplate}
+          className="text-white hover:bg-white/20 transition-colors px-3 py-1"
+          title="현재 템플릿 JSON 저장"
+        >
+          JSON 저장
         </Button>
 
         {/* 상태 저장 토글 버튼 */}

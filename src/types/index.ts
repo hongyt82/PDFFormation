@@ -393,3 +393,58 @@ export type RequiredFields<T, K extends keyof T> = T & Required<Pick<T, K>>;
 export type DeepReadonly<T> = {
   readonly [P in keyof T]: T[P] extends object ? DeepReadonly<T[P]> : T[P];
 };
+
+// === v1 템플릿/오버레이 타입 추가 (append-only) ===
+
+export type V1OverlayType =
+  | 'circleslash'
+  | 'textbox'
+  | 'checkbox'
+  | 'calendar'
+  | 'signature';
+
+export interface V1OverlayItem {
+  /** 서버/문서 전역 고유 키 */
+  uid: string;
+  /** 페이지 내 요소 식별자 */
+  id: string;
+  type: V1OverlayType;
+  /** draw 박스 기준 비율 좌표/크기 (0~1) */
+  xPct: number;
+  yPct: number;
+  wPct: number;
+  hPct: number;
+  /** 1-based page number */
+  page: number;
+  /** 표시 값(선택) */
+  value?: string;
+}
+
+export interface V1TemplatePage {
+  page: number;
+  /** 원본 PDF 페이지 픽셀 크기 */
+  width: number;
+  height: number;
+  /** 페이지 수정 여부 */
+  isChange: 'Y' | 'N';
+  /** 절대 좌표(px)로 환산된 요소 리스트 */
+  components: (V1OverlayItem & {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  })[];
+}
+
+export interface V1TemplateDoc {
+  creationDate: string;
+  user: string;
+  department: string;
+  pdfInfo: {
+    totalPages: number;
+    /** v2 고정 draw 박스 기준이면 520×736 */
+    canvasWidth: number;
+    canvasHeight: number;
+  };
+  pages: V1TemplatePage[];
+}

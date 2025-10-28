@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { BaseLayout } from '../components/layout/BaseLayout';
 import { EditorHeader } from '../components/editor/EditorHeader';
 import type { ToolCategory } from '../components/editor/EditorHeader';
@@ -31,9 +31,17 @@ export function EditorPage() {
     togglePersist,
   } = useEditorStore();
 
+  // === PDFWorkspace handle 타입 + ref ===
+  type PDFWorkspaceHandle = {
+    saveTemplateToFile: () => void;
+    loadTemplateFromFile: (file: File) => void;
+    importPdfFile: (file: File) => void;
+  };
+  const wsRef = useRef<PDFWorkspaceHandle | null>(null);
+
   // 컴포넌트 마운트 시 로그
   useEffect(() => {
-    console.log('🚀 [EditorPage] 컴포넌트 마운트:', {
+    console.log('� [EditorPage] 컴포넌트 마운트:', {
       상태저장활성화: isPersistEnabled,
       현재페이지: currentPage,
       총페이지: totalPages,
@@ -44,10 +52,9 @@ export function EditorPage() {
   }, []);
 
   // 편집기 이벤트 핸들러들 (useCallback으로 메모이제이션)
-
   const handleImportPDF = useCallback(() => {
     console.log('PDF 가져오기');
-    // TODO: PDF 파일 가져오기 로직
+    // TODO: PDF 파일 가져오기 로직 (현재는 헤더의 파일 선택 버튼이 wsRef.importPdfFile을 호출)
   }, []);
 
   const handleFormatPDF = useCallback(() => {
@@ -60,7 +67,7 @@ export function EditorPage() {
       const isDisabled = totalPages === 0;
 
       if (isDisabled) {
-        console.log('🚫 [EditorPage] Category 선택 차단 (비활성화 상태):', {
+        console.log('� [EditorPage] Category 선택 차단 (비활성화 상태):', {
           시도한카테고리: category,
           차단사유: '총페이지가 0이므로 카테고리 선택 불가',
           현재상태: {
@@ -75,7 +82,7 @@ export function EditorPage() {
 
       // 오버레이가 비활성화된 상태에서 카테고리 선택시 오버레이 자동 활성화
       if (category && !isOverlayVisible) {
-        console.log('🔄 [EditorPage] 오버레이 자동 활성화 (카테고리 선택):', {
+        console.log('� [EditorPage] 오버레이 자동 활성화 (카테고리 선택):', {
           선택한카테고리: category,
           이전오버레이상태: isOverlayVisible,
           자동활성화: true,
@@ -84,7 +91,7 @@ export function EditorPage() {
         setIsOverlayVisible(true);
       }
 
-      console.log('📝 [EditorPage] Category 선택 상태 변경:', {
+      console.log('� [EditorPage] Category 선택 상태 변경:', {
         이전카테고리: selectedCategory,
         새로운카테고리: category,
         오버레이상태: isOverlayVisible,
@@ -107,7 +114,7 @@ export function EditorPage() {
 
   const handleToolSelect = useCallback(
     (tool: string) => {
-      console.log('🔧 [EditorPage] 도구 선택:', tool);
+      console.log('� [EditorPage] 도구 선택:', tool);
       setSelectedTool(tool);
       // TODO: 선택된 도구로 작업 시작
     },
@@ -137,7 +144,7 @@ export function EditorPage() {
     const newTotalPages = totalPages === 0 ? 37 : 0;
     const newCurrentPage = totalPages === 0 ? 1 : 0;
 
-    console.log('🔄 [EditorPage] 페이지 모드 전환:', {
+    console.log('� [EditorPage] 페이지 모드 전환:', {
       이전상태: {
         총페이지: totalPages,
         현재페이지: currentPage,
@@ -153,7 +160,7 @@ export function EditorPage() {
 
     // 페이지가 0으로 변경되면 선택된 카테고리도 해제
     if (newTotalPages === 0 && selectedCategory) {
-      console.log('🚫 [EditorPage] 카테고리 선택 해제 (페이지 0으로 전환):', {
+      console.log('� [EditorPage] 카테고리 선택 해제 (페이지 0으로 전환):', {
         해제된카테고리: selectedCategory,
         해제사유: '총페이지가 0으로 변경되어 자동 해제',
         시간: new Date().toLocaleTimeString(),
@@ -173,7 +180,7 @@ export function EditorPage() {
   ]);
 
   const handleResetAllPages = useCallback(() => {
-    console.log('🔄 [EditorPage] 전체 페이지 초기화 실행:', {
+    console.log('� [EditorPage] 전체 페이지 초기화 실행:', {
       이전상태: {
         선택된카테고리: selectedCategory,
         선택된도구: selectedTool,
@@ -198,7 +205,7 @@ export function EditorPage() {
   ]);
 
   const handleResetCurrentPage = useCallback(() => {
-    console.log('🔄 [EditorPage] 현재 페이지 초기화 실행:', {
+    console.log('� [EditorPage] 현재 페이지 초기화 실행:', {
       현재페이지: currentPage,
       실행시간: new Date().toLocaleTimeString(),
     });
@@ -256,7 +263,7 @@ export function EditorPage() {
       },
     };
 
-    console.log('💾 [EditorPage]', LOG_MESSAGES.SAVE_JSON.allPages, {
+    console.log('� [EditorPage]', LOG_MESSAGES.SAVE_JSON.allPages, {
       데이터: exportData,
       파일크기: JSON.stringify(exportData).length + ' bytes',
       실행시간: new Date().toLocaleTimeString(),
@@ -268,7 +275,10 @@ export function EditorPage() {
     const url = URL.createObjectURL(dataBlob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `pdf-all-pages-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.json`;
+    link.download = `pdf-all-pages-${new Date()
+      .toISOString()
+      .slice(0, 19)
+      .replace(/:/g, '-')}.json`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -313,7 +323,7 @@ export function EditorPage() {
       },
     };
 
-    console.log('💾 [EditorPage]', LOG_MESSAGES.SAVE_JSON.currentPage, {
+    console.log('� [EditorPage]', LOG_MESSAGES.SAVE_JSON.currentPage, {
       데이터: exportData,
       파일크기: JSON.stringify(exportData).length + ' bytes',
       실행시간: new Date().toLocaleTimeString(),
@@ -325,7 +335,10 @@ export function EditorPage() {
     const url = URL.createObjectURL(dataBlob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `pdf-page-${currentPage}-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.json`;
+    link.download = `pdf-page-${currentPage}-${new Date()
+      .toISOString()
+      .slice(0, 19)
+      .replace(/:/g, '-')}.json`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -345,7 +358,7 @@ export function EditorPage() {
   ]);
 
   const handleTogglePersist = useCallback(() => {
-    console.log('🔀 [EditorPage] 상태 저장 토글:', {
+    console.log('� [EditorPage] 상태 저장 토글:', {
       이전값: isPersistEnabled,
       새로운값: !isPersistEnabled,
       시간: new Date().toLocaleTimeString(),
@@ -370,6 +383,10 @@ export function EditorPage() {
         onSaveCurrentPageJSON={handleSaveCurrentPageJSON}
         isPersistEnabled={isPersistEnabled}
         onTogglePersist={handleTogglePersist}
+        // ▼▼▼ v1 템플릿/파일 액션 연결
+        onSaveTemplate={() => wsRef.current?.saveTemplateToFile?.()}
+        onLoadTemplate={f => wsRef.current?.loadTemplateFromFile?.(f)}
+        onImportPdf={f => wsRef.current?.importPdfFile?.(f)}
       />
 
       <div
@@ -383,6 +400,7 @@ export function EditorPage() {
         />
 
         <PDFWorkspace
+          ref={wsRef}
           isOverlayVisible={isOverlayVisible}
           selectedCategory={selectedCategory}
           selectedTool={selectedTool ?? undefined}
