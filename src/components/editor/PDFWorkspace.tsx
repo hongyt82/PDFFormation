@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MainContainer, PDFContainer } from '../layout/BaseLayout.tsx';
 import type { ToolCategory } from './EditorHeader.tsx';
 import { DraggableComponent } from './DraggableComponent.tsx';
@@ -15,14 +15,15 @@ import { CheckboxToolsManager } from './tools/CheckboxTools.tsx';
 import type { CheckboxElement } from './tools/CheckboxTools.tsx';
 import { CalendarToolsManager } from './tools/CalendarTools.tsx';
 import type { CalendarElement } from './tools/CalendarTools.tsx';
+import { PDF_BOUNDARY } from '../../lib/boundaryUtils.ts'; // ✅ constrainToBoundary 제거
 
 interface PDFWorkspaceProps {
   isOverlayVisible?: boolean;
   selectedCategory?: ToolCategory;
   selectedTool?: string;
+  pageOrientation?: 'portrait' | 'landscape';
 }
 
-// 컴포넌트 타입 정의
 type ComponentElement =
   | BanElement
   | CircleElement
@@ -31,18 +32,44 @@ type ComponentElement =
   | CheckboxElement
   | CalendarElement;
 
+const toPct = (val: number, base: number) =>
+  base === 0 ? 0 : (val / base) * 100;
+const toPx = (pct: number, base: number) => (pct / 100) * base;
+
+// ✅ 로컬 경계 클램프(시그니처 충돌 회피)
+function clampToBoundary(
+  box: { x: number; y: number; width: number; height: number },
+  boundaryW: number,
+  boundaryH: number
+) {
+  const width = Math.min(box.width, boundaryW);
+  const height = Math.min(box.height, boundaryH);
+  const x = Math.min(Math.max(0, box.x), boundaryW - width);
+  const y = Math.min(Math.max(0, box.y), boundaryH - height);
+  return { x, y, width, height };
+}
+
 const PDFWorkspace = React.memo(
   ({
     isOverlayVisible = false,
     selectedCategory,
     selectedTool,
+    pageOrientation = 'portrait',
   }: PDFWorkspaceProps) => {
     const renderCount = useRef(0);
     renderCount.current += 1;
 
-    // 오버레이 요소들 상태 관리
+    const isLandscape = pageOrientation === 'landscape';
+    const { viewW, viewH } = useMemo(
+      () =>
+        isLandscape
+          ? { viewW: PDF_BOUNDARY.height, viewH: PDF_BOUNDARY.width } // 736x520
+          : { viewW: PDF_BOUNDARY.width, viewH: PDF_BOUNDARY.height }, // 520x736
+      [isLandscape]
+    );
+
     const [components, setComponents] = useState<ComponentElement[]>([]);
-    const { currentPage, addComponent, removeComponent } = useEditorStore();
+    const { currentPage, pages, addComponent } = useEditorStore();
 
     console.log(`PDFWorkspace 렌더링 횟수: ${renderCount.current}`, {
       selectedCategory,
@@ -51,228 +78,243 @@ const PDFWorkspace = React.memo(
       오버레이활성: isOverlayVisible,
     });
 
-    // 도구 선택 시 자동으로 컴포넌트 생성 (좌측 상단 근처)
-    React.useEffect(() => {
+    // 스토어 → 로컬
+    useEffect(() => {
+      const pageData = pages[currentPage];
+      if (!pageData) {
+        setComponents([]);
+        return;
+      }
+
+      const mapped = pageData.components.map((c: any) => {
+        const hasPct =
+          typeof c.xPct === 'number' &&
+          typeof c.yPct === 'number' &&
+          typeof c.wPct === 'number' &&
+          typeof c.hPct === 'number';
+
+        const widthBase = viewW;
+        const heightBase = viewH;
+
+        const x = hasPct ? toPx(c.xPct, widthBase) : (c.x ?? 0);
+        const y = hasPct ? toPx(c.yPct, heightBase) : (c.y ?? 0);
+        const width = hasPct ? toPx(c.wPct, widthBase) : (c.width ?? 40);
+        const height = hasPct ? toPx(c.hPct, heightBase) : (c.height ?? 24);
+
+        const bounded = clampToBoundary(
+          { x, y, width, height },
+          widthBase,
+          heightBase
+        );
+        return { ...c, ...bounded } as ComponentElement;
+      });
+
+      setComponents(mapped);
+    }, [pages, currentPage, viewW, viewH]);
+
+    // 퍼센트 저장(생성 시 1회)
+    const saveAsPct = (comp: any) => {
+      const payload = {
+        ...comp,
+        pageNumber: currentPage,
+        xPct: toPct(comp.x, viewW),
+        yPct: toPct(comp.y, viewH),
+        wPct: toPct(comp.width, viewW),
+        hPct: toPct(comp.height, viewH),
+      };
+      // V1/V2 혼용 대비: store에 해당 필드를 추가 저장하려면 addComponent가 그대로 comp를 저장하므로
+      // 여기서는 로그만 남김 (store 내부의 세부 저장 포맷은 변경하지 않음)
+      console.log('📝 [PDFWorkspace] 퍼센트 스냅샷 저장(로그용):', payload);
+    };
+
+    // 도구 선택 → 컴포넌트 생성
+    useEffect(() => {
       if (!isOverlayVisible || !selectedCategory || !selectedTool) return;
 
-      // 기본 생성 위치: 좌측 상단에서 조금 하단 (x: 20, y: 40)
       const defaultX = 20;
       const defaultY = 40;
-
       let newComponent: ComponentElement | null = null;
 
-      // 카테고리별 컴포넌트 생성
       switch (selectedCategory) {
         case 'ban':
-          switch (selectedTool) {
-            case 'ban-circle':
-              newComponent = BanToolsManager.createBanCircle(
-                defaultX,
-                defaultY,
-                40
-              );
-              break;
-            case 'ban-square':
-              newComponent = BanToolsManager.createBanSquare(
-                defaultX,
-                defaultY,
-                40,
-                40
-              );
-              break;
-            case 'ban-line':
-              newComponent = BanToolsManager.createBanLine(
-                defaultX,
-                defaultY,
-                60
-              );
-              break;
-            case 'ban-cross':
-              newComponent = BanToolsManager.createBanCross(
-                defaultX,
-                defaultY,
-                30
-              );
-              break;
-          }
+          if (selectedTool === 'ban-circle')
+            newComponent = BanToolsManager.createBanCircle(
+              defaultX,
+              defaultY,
+              40
+            );
+          else if (selectedTool === 'ban-square')
+            newComponent = BanToolsManager.createBanSquare(
+              defaultX,
+              defaultY,
+              40,
+              40
+            );
+          else if (selectedTool === 'ban-line')
+            newComponent = BanToolsManager.createBanLine(
+              defaultX,
+              defaultY,
+              60
+            );
+          else if (selectedTool === 'ban-cross')
+            newComponent = BanToolsManager.createBanCross(
+              defaultX,
+              defaultY,
+              30
+            );
           break;
 
         case 'circle':
-          switch (selectedTool) {
-            case 'circle-outline':
-              newComponent = CircleToolsManager.createCircleOutline(
-                defaultX,
-                defaultY,
-                40
-              );
-              break;
-            case 'circle-filled':
-              newComponent = CircleToolsManager.createCircleFilled(
-                defaultX,
-                defaultY,
-                40
-              );
-              break;
-            case 'circle-dot':
-              newComponent = CircleToolsManager.createCircleDot(
-                defaultX,
-                defaultY,
-                8
-              );
-              break;
-            case 'circle-ring':
-              newComponent = CircleToolsManager.createCircleRing(
-                defaultX,
-                defaultY,
-                25
-              );
-              break;
-          }
+          if (selectedTool === 'circle-outline')
+            newComponent = CircleToolsManager.createCircleOutline(
+              defaultX,
+              defaultY,
+              40
+            );
+          else if (selectedTool === 'circle-filled')
+            newComponent = CircleToolsManager.createCircleFilled(
+              defaultX,
+              defaultY,
+              40
+            );
+          else if (selectedTool === 'circle-dot')
+            newComponent = CircleToolsManager.createCircleDot(
+              defaultX,
+              defaultY,
+              8
+            );
+          else if (selectedTool === 'circle-ring')
+            newComponent = CircleToolsManager.createCircleRing(
+              defaultX,
+              defaultY,
+              25
+            );
           break;
 
         case 'textbox':
-          switch (selectedTool) {
-            case 'text-input':
-              newComponent = TextToolsManager.createTextInput(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'text-bold':
-              newComponent = TextToolsManager.createBoldText(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'text-italic':
-              newComponent = TextToolsManager.createItalicText(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'text-underline':
-              newComponent = TextToolsManager.createUnderlineText(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'text-align-left':
-              newComponent = TextToolsManager.createLeftAlignText(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'text-align-center':
-              newComponent = TextToolsManager.createCenterAlignText(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'text-align-right':
-              newComponent = TextToolsManager.createRightAlignText(
-                defaultX,
-                defaultY
-              );
-              break;
-          }
+          if (selectedTool === 'text-input')
+            newComponent = TextToolsManager.createTextInput(defaultX, defaultY);
+          else if (selectedTool === 'text-bold')
+            newComponent = TextToolsManager.createBoldText(defaultX, defaultY);
+          else if (selectedTool === 'text-italic')
+            newComponent = TextToolsManager.createItalicText(
+              defaultX,
+              defaultY
+            );
+          else if (selectedTool === 'text-underline')
+            newComponent = TextToolsManager.createUnderlineText(
+              defaultX,
+              defaultY
+            );
+          else if (selectedTool === 'text-align-left')
+            newComponent = TextToolsManager.createLeftAlignText(
+              defaultX,
+              defaultY
+            );
+          else if (selectedTool === 'text-align-center')
+            newComponent = TextToolsManager.createCenterAlignText(
+              defaultX,
+              defaultY
+            );
+          else if (selectedTool === 'text-align-right')
+            newComponent = TextToolsManager.createRightAlignText(
+              defaultX,
+              defaultY
+            );
           break;
 
         case 'signature':
-          switch (selectedTool) {
-            case 'signature-pen':
-              newComponent = SignatureToolsManager.createPenSignature(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'signature-text':
-              newComponent = SignatureToolsManager.createTextSignature(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'signature-draw':
-              newComponent = SignatureToolsManager.createDrawSignature(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'signature-stamp':
-              newComponent = SignatureToolsManager.createStampSignature(
-                defaultX,
-                defaultY
-              );
-              break;
-          }
+          if (selectedTool === 'signature-pen')
+            newComponent = SignatureToolsManager.createPenSignature(
+              defaultX,
+              defaultY
+            );
+          else if (selectedTool === 'signature-text')
+            newComponent = SignatureToolsManager.createTextSignature(
+              defaultX,
+              defaultY
+            );
+          else if (selectedTool === 'signature-draw')
+            newComponent = SignatureToolsManager.createDrawSignature(
+              defaultX,
+              defaultY
+            );
+          else if (selectedTool === 'signature-stamp')
+            newComponent = SignatureToolsManager.createStampSignature(
+              defaultX,
+              defaultY
+            );
           break;
 
         case 'checkbox':
-          switch (selectedTool) {
-            case 'checkbox-empty':
-              newComponent = CheckboxToolsManager.createEmptyCheckbox(
-                defaultX,
-                defaultY,
-                24
-              );
-              break;
-            case 'checkbox-checked':
-              newComponent = CheckboxToolsManager.createCheckedCheckbox(
-                defaultX,
-                defaultY,
-                24
-              );
-              break;
-            case 'checkbox-check':
-              newComponent = CheckboxToolsManager.createCheckMark(
-                defaultX,
-                defaultY,
-                16
-              );
-              break;
-            case 'checkbox-cross':
-              newComponent = CheckboxToolsManager.createCrossMark(
-                defaultX,
-                defaultY,
-                16
-              );
-              break;
-          }
+          if (selectedTool === 'checkbox-empty')
+            newComponent = CheckboxToolsManager.createEmptyCheckbox(
+              defaultX,
+              defaultY,
+              24
+            );
+          else if (selectedTool === 'checkbox-checked')
+            newComponent = CheckboxToolsManager.createCheckedCheckbox(
+              defaultX,
+              defaultY,
+              24
+            );
+          else if (selectedTool === 'checkbox-check')
+            newComponent = CheckboxToolsManager.createCheckMark(
+              defaultX,
+              defaultY,
+              16
+            );
+          else if (selectedTool === 'checkbox-cross')
+            newComponent = CheckboxToolsManager.createCrossMark(
+              defaultX,
+              defaultY,
+              16
+            );
           break;
 
         case 'calendar':
-          switch (selectedTool) {
-            case 'calendar-full':
-              newComponent = CalendarToolsManager.createFullCalendar(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'calendar-days':
-              newComponent = CalendarToolsManager.createDatePicker(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'calendar-range':
-              newComponent = CalendarToolsManager.createDateRange(
-                defaultX,
-                defaultY
-              );
-              break;
-            case 'calendar-clock':
-              newComponent = CalendarToolsManager.createTimePicker(
-                defaultX,
-                defaultY
-              );
-              break;
-          }
+          if (selectedTool === 'calendar-full')
+            newComponent = CalendarToolsManager.createFullCalendar(
+              defaultX,
+              defaultY
+            );
+          else if (selectedTool === 'calendar-days')
+            newComponent = CalendarToolsManager.createDatePicker(
+              defaultX,
+              defaultY
+            );
+          else if (selectedTool === 'calendar-range')
+            newComponent = CalendarToolsManager.createDateRange(
+              defaultX,
+              defaultY
+            );
+          else if (selectedTool === 'calendar-clock')
+            newComponent = CalendarToolsManager.createTimePicker(
+              defaultX,
+              defaultY
+            );
           break;
       }
 
       if (newComponent) {
-        setComponents(prev => [...prev, newComponent as ComponentElement]);
-        addComponent(currentPage, newComponent as ComponentElement);
-        console.log('✅ [PDFWorkspace] 컴포넌트 자동 생성:', newComponent);
+        const bounded = clampToBoundary(
+          {
+            x: (newComponent as any).x,
+            y: (newComponent as any).y,
+            width: (newComponent as any).width,
+            height: (newComponent as any).height,
+          },
+          viewW,
+          viewH
+        );
+        const normalized = { ...newComponent, ...bounded } as ComponentElement;
+
+        setComponents(prev => [...prev, normalized]);
+        addComponent(currentPage, normalized as any);
+        saveAsPct(normalized);
+
+        console.log('✅ [PDFWorkspace] 컴포넌트 자동 생성:', normalized);
       }
     }, [
       selectedTool,
@@ -280,25 +322,18 @@ const PDFWorkspace = React.memo(
       isOverlayVisible,
       currentPage,
       addComponent,
+      viewW,
+      viewH,
     ]);
 
-    // 컴포넌트 삭제 핸들러
-    const handleDeleteComponent = (id: string) => {
-      setComponents(prev => prev.filter(c => c.id !== id));
-      removeComponent(currentPage, id);
-      console.log('🗑️ [PDFWorkspace] 컴포넌트 삭제:', id);
-    };
-
-    // 컴포넌트 렌더링
+    // 렌더링
     const renderComponent = (component: ComponentElement) => {
-      // 타입별로 적절한 렌더링
       switch (component.type) {
         case 'ban-circle':
         case 'ban-square':
         case 'ban-line':
         case 'ban-cross':
           return BanToolsManager.renderBanElement(component as BanElement);
-
         case 'circle-outline':
         case 'circle-filled':
         case 'circle-dot':
@@ -306,7 +341,6 @@ const PDFWorkspace = React.memo(
           return CircleToolsManager.renderCircleElement(
             component as CircleElement
           );
-
         case 'text-input':
         case 'text-bold':
         case 'text-italic':
@@ -315,7 +349,6 @@ const PDFWorkspace = React.memo(
         case 'text-align-center':
         case 'text-align-right':
           return TextToolsManager.renderTextElement(component as TextElement);
-
         case 'signature-pen':
         case 'signature-text':
         case 'signature-draw':
@@ -323,7 +356,6 @@ const PDFWorkspace = React.memo(
           return SignatureToolsManager.renderSignatureElement(
             component as SignatureElement
           );
-
         case 'checkbox-empty':
         case 'checkbox-checked':
         case 'checkbox-check':
@@ -331,7 +363,6 @@ const PDFWorkspace = React.memo(
           return CheckboxToolsManager.renderCheckboxElement(
             component as CheckboxElement
           );
-
         case 'calendar-full':
         case 'calendar-days':
         case 'calendar-clock':
@@ -339,7 +370,6 @@ const PDFWorkspace = React.memo(
           return CalendarToolsManager.renderCalendarElement(
             component as CalendarElement
           );
-
         default:
           return <div>Unknown Component</div>;
       }
@@ -349,15 +379,15 @@ const PDFWorkspace = React.memo(
       <MainContainer>
         <div className="relative">
           <PDFContainer>
-            {/* PDF 배경 - 기본 상태 유지 */}
             <div className="absolute inset-0 bg-white border border-gray-200 shadow-sm">
-              {/* 기본 안내 텍스트 */}
               <div className="absolute inset-0 flex items-center justify-center text-center text-gray-400 editor-fade-in pointer-events-none">
                 <div>
                   <div className="text-4xl mb-2">PDF</div>
                   <div className="text-4xl mb-4">FORMATTER</div>
                   <div className="text-sm">(A4 595x842p)</div>
-                  <div className="text-xs mt-2">고정 크기 (520x736px)</div>
+                  <div className="text-xs mt-2">
+                    고정 크기 ({isLandscape ? '736x520px' : '520x736px'})
+                  </div>
                   <div className="text-xs mt-1 text-green-600">
                     렌더링: {renderCount.current}회
                   </div>
@@ -376,40 +406,40 @@ const PDFWorkspace = React.memo(
             </div>
           </PDFContainer>
 
-          {/* 오버레이 - 컴포넌트들이 여기에 배치됨 */}
           {isOverlayVisible && (
             <div
               className="absolute inset-0 transition-all duration-300 overlay-active"
               style={{
-                width: '520px',
-                height: '736px',
+                width: `${viewW}px`,
+                height: `${viewH}px`,
                 borderRadius: '4px',
                 pointerEvents: 'auto',
               }}
             >
-              {/* 오버레이 상태 표시 */}
               <div className="absolute top-2 left-2 text-xs font-medium text-amber-800 bg-amber-100 px-2 py-1 rounded z-10 pointer-events-none">
                 오버레이 활성 ({components.length}개 컴포넌트)
               </div>
 
-              {/* 드래그 가능한 컴포넌트들 */}
               {components.map(component => (
                 <DraggableComponent
                   key={component.id}
                   id={component.id}
-                  initialX={component.x}
-                  initialY={component.y}
-                  initialWidth={component.width}
-                  initialHeight={component.height}
+                  initialX={(component as any).x}
+                  initialY={(component as any).y}
+                  initialWidth={(component as any).width}
+                  initialHeight={(component as any).height}
                   pageNumber={currentPage}
-                  onDelete={() => handleDeleteComponent(component.id)}
+                  onDelete={() =>
+                    setComponents(prev =>
+                      prev.filter(c => c.id !== component.id)
+                    )
+                  }
                   resizable={false}
                 >
                   {renderComponent(component)}
                 </DraggableComponent>
               ))}
 
-              {/* 오버레이 사용 안내 */}
               {components.length === 0 && !selectedCategory && (
                 <div className="absolute inset-0 flex items-center justify-center text-center pointer-events-none">
                   <div className="bg-white/90 backdrop-blur-sm px-4 py-3 rounded-lg border border-amber-200 shadow-lg">
@@ -434,5 +464,4 @@ const PDFWorkspace = React.memo(
 );
 
 PDFWorkspace.displayName = 'PDFWorkspace';
-
 export { PDFWorkspace };

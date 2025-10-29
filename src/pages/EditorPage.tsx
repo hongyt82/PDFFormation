@@ -10,7 +10,6 @@ import { useEditorStore } from '../stores/editorStore';
 import '../styles/editor.css';
 
 export function EditorPage() {
-  // Zustand Store에서 상태 가져오기
   const {
     selectedCategory,
     selectedTool,
@@ -31,7 +30,6 @@ export function EditorPage() {
     togglePersist,
   } = useEditorStore();
 
-  // 컴포넌트 마운트 시 로그
   useEffect(() => {
     console.log('🚀 [EditorPage] 컴포넌트 마운트:', {
       상태저장활성화: isPersistEnabled,
@@ -43,189 +41,10 @@ export function EditorPage() {
     });
   }, []);
 
-  // 편집기 이벤트 핸들러들 (useCallback으로 메모이제이션)
+  const getAPI = () => (window as any).pdfWorkspaceAPI || {};
 
-  const handleImportPDF = useCallback(() => {
-    console.log('PDF 가져오기');
-    // TODO: PDF 파일 가져오기 로직
-  }, []);
-
-  const handleFormatPDF = useCallback(() => {
-    console.log('PDF 서식화');
-    // TODO: PDF 서식화 로직
-  }, []);
-
-  const handleCategorySelect = useCallback(
-    (category: ToolCategory) => {
-      const isDisabled = totalPages === 0;
-
-      if (isDisabled) {
-        console.log('🚫 [EditorPage] Category 선택 차단 (비활성화 상태):', {
-          시도한카테고리: category,
-          차단사유: '총페이지가 0이므로 카테고리 선택 불가',
-          현재상태: {
-            선택된카테고리: selectedCategory,
-            현재페이지: currentPage,
-            전체페이지: totalPages,
-          },
-          시간: new Date().toLocaleTimeString(),
-        });
-        return;
-      }
-
-      // 오버레이가 비활성화된 상태에서 카테고리 선택시 오버레이 자동 활성화
-      if (category && !isOverlayVisible) {
-        console.log('🔄 [EditorPage] 오버레이 자동 활성화 (카테고리 선택):', {
-          선택한카테고리: category,
-          이전오버레이상태: isOverlayVisible,
-          자동활성화: true,
-          시간: new Date().toLocaleTimeString(),
-        });
-        setIsOverlayVisible(true);
-      }
-
-      console.log('📝 [EditorPage] Category 선택 상태 변경:', {
-        이전카테고리: selectedCategory,
-        새로운카테고리: category,
-        오버레이상태: isOverlayVisible,
-        변경시간: new Date().toLocaleTimeString(),
-        현재페이지: currentPage,
-        전체페이지: totalPages,
-        활성화상태: !isDisabled,
-      });
-      setSelectedCategory(category);
-    },
-    [
-      selectedCategory,
-      currentPage,
-      totalPages,
-      isOverlayVisible,
-      setSelectedCategory,
-      setIsOverlayVisible,
-    ]
-  );
-
-  const handleToolSelect = useCallback(
-    (tool: string) => {
-      console.log('🔧 [EditorPage] 도구 선택:', tool);
-      setSelectedTool(tool);
-      // TODO: 선택된 도구로 작업 시작
-    },
-    [setSelectedTool]
-  );
-
-  const handleToggleOverlay = useCallback(() => {
-    setIsOverlayVisible(!isOverlayVisible);
-  }, [isOverlayVisible, setIsOverlayVisible]);
-
-  const handlePrevPage = useCallback(() => {
-    setCurrentPage(Math.max(1, currentPage - 1));
-  }, [currentPage, setCurrentPage]);
-
-  const handleNextPage = useCallback(() => {
-    setCurrentPage(Math.min(totalPages, currentPage + 1));
-  }, [currentPage, totalPages, setCurrentPage]);
-
-  const handlePageChange = useCallback(
-    (page: number) => {
-      setCurrentPage(page);
-    },
-    [setCurrentPage]
-  );
-
-  const handleTogglePageMode = useCallback(() => {
-    const newTotalPages = totalPages === 0 ? 37 : 0;
-    const newCurrentPage = totalPages === 0 ? 1 : 0;
-
-    console.log('🔄 [EditorPage] 페이지 모드 전환:', {
-      이전상태: {
-        총페이지: totalPages,
-        현재페이지: currentPage,
-        선택된카테고리: selectedCategory,
-      },
-      새로운상태: {
-        총페이지: newTotalPages,
-        현재페이지: newCurrentPage,
-        카테고리활성화: newTotalPages > 0,
-      },
-      전환시간: new Date().toLocaleTimeString(),
-    });
-
-    // 페이지가 0으로 변경되면 선택된 카테고리도 해제
-    if (newTotalPages === 0 && selectedCategory) {
-      console.log('🚫 [EditorPage] 카테고리 선택 해제 (페이지 0으로 전환):', {
-        해제된카테고리: selectedCategory,
-        해제사유: '총페이지가 0으로 변경되어 자동 해제',
-        시간: new Date().toLocaleTimeString(),
-      });
-      setSelectedCategory(null);
-    }
-
-    setTotalPages(newTotalPages);
-    setCurrentPage(newCurrentPage);
-  }, [
-    totalPages,
-    currentPage,
-    selectedCategory,
-    setTotalPages,
-    setCurrentPage,
-    setSelectedCategory,
-  ]);
-
-  const handleResetAllPages = useCallback(() => {
-    console.log('🔄 [EditorPage] 전체 페이지 초기화 실행:', {
-      이전상태: {
-        선택된카테고리: selectedCategory,
-        선택된도구: selectedTool,
-        현재페이지: currentPage,
-        총페이지: totalPages,
-        오버레이표시: isOverlayVisible,
-      },
-      실행시간: new Date().toLocaleTimeString(),
-    });
-
-    // Store의 resetAllState 사용
-    resetAllState();
-
-    console.log('✅ [EditorPage]', LOG_MESSAGES.RESET_SETTINGS.complete);
-  }, [
-    selectedCategory,
-    selectedTool,
-    currentPage,
-    totalPages,
-    isOverlayVisible,
-    resetAllState,
-  ]);
-
-  const handleResetCurrentPage = useCallback(() => {
-    console.log('🔄 [EditorPage] 현재 페이지 초기화 실행:', {
-      현재페이지: currentPage,
-      실행시간: new Date().toLocaleTimeString(),
-    });
-
-    // 현재 페이지의 컴포넌트만 초기화
-    const storeState = useEditorStore.getState();
-    const updatedPages = { ...storeState.pages };
-
-    if (updatedPages[currentPage]) {
-      updatedPages[currentPage] = {
-        pageNumber: currentPage,
-        components: [],
-        metadata: {
-          lastModified: new Date().toISOString(),
-          componentCount: 0,
-        },
-      };
-
-      // 페이지 데이터 업데이트
-      useEditorStore.setState({ pages: updatedPages });
-
-      console.log('✅ [EditorPage] 현재 페이지 초기화 완료:', {
-        페이지번호: currentPage,
-        컴포넌트수: 0,
-      });
-    }
-  }, [currentPage]);
+  const handleImportPDF = useCallback(() => getAPI().openPdf?.(), []);
+  const handleFormatPDF = useCallback(() => getAPI().saveAsJSON?.(), []);
 
   const handleSaveAllPagesJSON = useCallback(() => {
     const storeState = useEditorStore.getState();
@@ -262,23 +81,25 @@ export function EditorPage() {
       실행시간: new Date().toLocaleTimeString(),
     });
 
-    // JSON 파일 다운로드
+    const api = getAPI();
+    if (api.saveAllPagesJSON) {
+      api.saveAllPagesJSON();
+      console.log('✅ [EditorPage]', LOG_MESSAGES.SAVE_JSON.allPagesComplete);
+      return;
+    }
+
     const dataStr = JSON.stringify(exportData, null, 2);
-    const dataBlob = new Blob([dataStr], { type: 'application/json' });
-    const url = URL.createObjectURL(dataBlob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `pdf-all-pages-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.json`;
+    const url = URL.createObjectURL(
+      new Blob([dataStr], { type: 'application/json' })
+    );
+    const link = Object.assign(document.createElement('a'), {
+      href: url,
+      download: `pdf-all-pages-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.json`,
+    });
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-
-    console.log(
-      '✅ [EditorPage]',
-      LOG_MESSAGES.SAVE_JSON.allPagesComplete,
-      link.download
-    );
   }, [
     selectedCategory,
     selectedTool,
@@ -319,23 +140,28 @@ export function EditorPage() {
       실행시간: new Date().toLocaleTimeString(),
     });
 
-    // JSON 파일 다운로드
+    const api = getAPI();
+    if (api.saveCurrentPageJSON) {
+      api.saveCurrentPageJSON();
+      console.log(
+        '✅ [EditorPage]',
+        LOG_MESSAGES.SAVE_JSON.currentPageComplete
+      );
+      return;
+    }
+
     const dataStr = JSON.stringify(exportData, null, 2);
-    const dataBlob = new Blob([dataStr], { type: 'application/json' });
-    const url = URL.createObjectURL(dataBlob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `pdf-page-${currentPage}-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.json`;
+    const url = URL.createObjectURL(
+      new Blob([dataStr], { type: 'application/json' })
+    );
+    const link = Object.assign(document.createElement('a'), {
+      href: url,
+      download: `pdf-page-${currentPage}-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.json`,
+    });
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-
-    console.log(
-      '✅ [EditorPage]',
-      LOG_MESSAGES.SAVE_JSON.currentPageComplete,
-      link.download
-    );
   }, [
     selectedCategory,
     selectedTool,
@@ -343,6 +169,116 @@ export function EditorPage() {
     totalPages,
     isOverlayVisible,
   ]);
+
+  // Header 상호작용
+  const handleCategorySelect = useCallback(
+    (category: ToolCategory) => {
+      const disabled = totalPages === 0;
+      if (disabled) {
+        console.log('🚫 [EditorPage] Category 선택 차단 (비활성화 상태):', {
+          시도한카테고리: category,
+          차단사유: '총페이지가 0이므로 카테고리 선택 불가',
+          현재상태: {
+            선택된카테고리: selectedCategory,
+            현재페이지: currentPage,
+            전체페이지: totalPages,
+          },
+          시간: new Date().toLocaleTimeString(),
+        });
+        return;
+      }
+      if (category && !isOverlayVisible) {
+        console.log('🔄 [EditorPage] 오버레이 자동 활성화 (카테고리 선택):', {
+          선택한카테고리: category,
+          이전오버레이상태: isOverlayVisible,
+          자동활성화: true,
+          시간: new Date().toLocaleTimeString(),
+        });
+        setIsOverlayVisible(true);
+      }
+      console.log('📝 [EditorPage] Category 선택 상태 변경:', {
+        이전카테고리: selectedCategory,
+        새로운카테고리: category,
+        오버레이상태: isOverlayVisible,
+        변경시간: new Date().toLocaleTimeString(),
+        현재페이지: currentPage,
+        전체페이지: totalPages,
+        활성화상태: !disabled,
+      });
+      setSelectedCategory(category);
+    },
+    [
+      selectedCategory,
+      currentPage,
+      totalPages,
+      isOverlayVisible,
+      setSelectedCategory,
+      setIsOverlayVisible,
+    ]
+  );
+
+  const handleToolSelect = useCallback(
+    (tool: string) => {
+      console.log('🔧 [EditorPage] 도구 선택:', tool);
+      setSelectedTool(tool);
+    },
+    [setSelectedTool]
+  );
+
+  const handleToggleOverlay = useCallback(
+    () => setIsOverlayVisible(!isOverlayVisible),
+    [isOverlayVisible, setIsOverlayVisible]
+  );
+
+  const handlePrevPage = useCallback(
+    () => setCurrentPage(Math.max(1, currentPage - 1)),
+    [currentPage, setCurrentPage]
+  );
+  const handleNextPage = useCallback(
+    () => setCurrentPage(Math.min(totalPages, currentPage + 1)),
+    [currentPage, totalPages, setCurrentPage]
+  );
+  const handlePageChange = useCallback(
+    (page: number) => setCurrentPage(page),
+    [setCurrentPage]
+  );
+
+  const handleTogglePageMode = useCallback(() => {
+    const newTotal = totalPages === 0 ? 37 : 0;
+    const newCurrent = totalPages === 0 ? 1 : 0;
+    if (newTotal === 0 && selectedCategory) setSelectedCategory(null);
+    setTotalPages(newTotal);
+    setCurrentPage(newCurrent);
+  }, [
+    totalPages,
+    selectedCategory,
+    setTotalPages,
+    setCurrentPage,
+    setSelectedCategory,
+  ]);
+
+  const handleResetAllPages = useCallback(() => {
+    resetAllState();
+    console.log('✅ [EditorPage]', LOG_MESSAGES.RESET_SETTINGS.complete);
+  }, [resetAllState]);
+
+  const handleResetCurrentPage = useCallback(() => {
+    const storeState = useEditorStore.getState();
+    const updated = { ...storeState.pages };
+    const pageNo = storeState.currentPage;
+    if (updated[pageNo]) {
+      updated[pageNo] = {
+        pageNumber: pageNo,
+        components: [],
+        metadata: { lastModified: new Date().toISOString(), componentCount: 0 },
+      } as any;
+      useEditorStore.setState({ pages: updated as any });
+      console.log('✅ [EditorPage] 현재 페이지 초기화 완료:', {
+        페이지번호: pageNo,
+        컴포넌트수: 0,
+      });
+    }
+  }, []);
 
   const handleTogglePersist = useCallback(() => {
     console.log('🔀 [EditorPage] 상태 저장 토글:', {
@@ -352,6 +288,21 @@ export function EditorPage() {
     });
     togglePersist();
   }, [isPersistEnabled, togglePersist]);
+
+  // (옵션) V1 정렬/분배/리사이즈 API – EditorHeader가 콜백을 요청할 때만 사용
+  const api = getAPI();
+  const handleAlignLeft = useCallback(() => api.alignLeft?.(), [api]);
+  const handleAlignCenterH = useCallback(() => api.alignCenterH?.(), [api]);
+  const handleAlignRight = useCallback(() => api.alignRight?.(), [api]);
+  const handleAlignTop = useCallback(() => api.alignTop?.(), [api]);
+  const handleAlignCenterV = useCallback(() => api.alignMiddleV?.(), [api]); // 이름만 맞춤
+  const handleAlignBottom = useCallback(() => api.alignBottom?.(), [api]);
+  const handleDistributeH = useCallback(() => api.distributeH?.(), [api]);
+  const handleDistributeV = useCallback(() => api.distributeV?.(), [api]);
+  const handleResizeSelected = useCallback(
+    (factor: number) => api.resizeBy?.(factor),
+    [api]
+  ); // 통합
 
   return (
     <BaseLayout>
@@ -370,6 +321,16 @@ export function EditorPage() {
         onSaveCurrentPageJSON={handleSaveCurrentPageJSON}
         isPersistEnabled={isPersistEnabled}
         onTogglePersist={handleTogglePersist}
+        // V1 액션(필요 시만 동작)
+        onAlignLeft={handleAlignLeft}
+        onAlignCenterH={handleAlignCenterH}
+        onAlignRight={handleAlignRight}
+        onAlignTop={handleAlignTop}
+        onAlignCenterV={handleAlignCenterV}
+        onAlignBottom={handleAlignBottom}
+        onDistributeH={handleDistributeH}
+        onDistributeV={handleDistributeV}
+        onResizeSelected={handleResizeSelected}
       />
 
       <div
@@ -381,7 +342,6 @@ export function EditorPage() {
           onToolSelect={handleToolSelect}
           isOverlayVisible={isOverlayVisible}
         />
-
         <PDFWorkspace
           isOverlayVisible={isOverlayVisible}
           selectedCategory={selectedCategory}

@@ -13,6 +13,18 @@ import {
   Type,
   Wifi,
   WifiOff,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  AlignJustify,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeftRight,
+  ArrowUpDown,
+  Plus,
+  Minus,
+  Layers,
+  Eraser,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { IS_DEV } from '../../constants/config';
@@ -53,6 +65,22 @@ interface EditorHeaderProps {
   onSaveCurrentPageJSON?: () => void;
   isPersistEnabled?: boolean;
   onTogglePersist?: () => void;
+
+  // 아래는 V1 편집기 기능을 트리거하기 위한 선택적 콜백(있으면 호출)
+  onAlignLeft?: () => void;
+  onAlignCenterH?: () => void;
+  onAlignRight?: () => void;
+  onAlignTop?: () => void;
+  onAlignCenterV?: () => void;
+  onAlignBottom?: () => void;
+  onDistributeH?: () => void;
+  onDistributeV?: () => void;
+  onResizeSelected?: (factor: number) => void;
+  onAddOverlay?: (
+    type: 'circleslash' | 'textbox' | 'checkbox' | 'calendar' | 'signature'
+  ) => void;
+  onClearCurrentPage?: () => void;
+  onClearAll?: () => void;
 }
 
 export function EditorHeader({
@@ -70,6 +98,19 @@ export function EditorHeader({
   onSaveCurrentPageJSON,
   isPersistEnabled = true,
   onTogglePersist,
+  // V1 액션 콜백들(옵션)
+  onAlignLeft,
+  onAlignCenterH,
+  onAlignRight,
+  onAlignTop,
+  onAlignCenterV,
+  onAlignBottom,
+  onDistributeH,
+  onDistributeV,
+  onResizeSelected,
+  onAddOverlay,
+  onClearCurrentPage,
+  onClearAll,
 }: EditorHeaderProps) {
   const [showResetAllPagesDialog, setShowResetAllPagesDialog] = useState(false);
   const [showResetCurrentPageDialog, setShowResetCurrentPageDialog] =
@@ -167,7 +208,7 @@ export function EditorHeader({
         현재총페이지: totalPages,
         시간: new Date().toLocaleTimeString(),
       });
-      return; // 비활성화 상태에서는 동작하지 않음
+      return;
     }
 
     console.log('🔧 [EditorHeader] Category 클릭:', {
@@ -249,7 +290,6 @@ export function EditorHeader({
   };
 
   const handleConfirmImport = async () => {
-    // 로딩 시작
     setProgressInfo({
       title: DIALOG_MESSAGES.IMPORT_PDF.PROGRESS.loading.title,
       description: DIALOG_MESSAGES.IMPORT_PDF.PROGRESS.loading.description,
@@ -264,13 +304,10 @@ export function EditorHeader({
       상태: '시작',
     });
 
-    // 실제 로직 수행 시뮬레이션 (onImportPDF 호출)
     try {
-      // 실제 작업 수행
-      await new Promise(resolve => setTimeout(resolve, 1500)); // 시뮬레이션용 딜레이
+      await new Promise(resolve => setTimeout(resolve, 1500));
       onImportPDF?.();
 
-      // 성공 메시지
       setProgressInfo({
         title: DIALOG_MESSAGES.IMPORT_PDF.PROGRESS.success.title,
         description: DIALOG_MESSAGES.IMPORT_PDF.PROGRESS.success.description,
@@ -283,7 +320,6 @@ export function EditorHeader({
         상태: LOG_MESSAGES.IMPORT_PDF.success,
       });
     } catch (error) {
-      // 실패 메시지
       setProgressInfo({
         title: DIALOG_MESSAGES.IMPORT_PDF.PROGRESS.error.title,
         description: DIALOG_MESSAGES.IMPORT_PDF.PROGRESS.error.description,
@@ -311,7 +347,6 @@ export function EditorHeader({
   };
 
   const handleConfirmSaveFormat = async () => {
-    // 로딩 시작
     setProgressInfo({
       title: DIALOG_MESSAGES.SAVE_FORMAT.PROGRESS.loading.title,
       description: DIALOG_MESSAGES.SAVE_FORMAT.PROGRESS.loading.description,
@@ -326,13 +361,10 @@ export function EditorHeader({
       상태: '시작',
     });
 
-    // 실제 로직 수행 시뮬레이션 (onFormatPDF 호출)
     try {
-      // 실제 작업 수행
-      await new Promise(resolve => setTimeout(resolve, 1500)); // 시뮬레이션용 딜레이
+      await new Promise(resolve => setTimeout(resolve, 1500));
       onFormatPDF?.();
 
-      // 성공 메시지
       setProgressInfo({
         title: DIALOG_MESSAGES.SAVE_FORMAT.PROGRESS.success.title,
         description: DIALOG_MESSAGES.SAVE_FORMAT.PROGRESS.success.description,
@@ -345,7 +377,6 @@ export function EditorHeader({
         상태: LOG_MESSAGES.SAVE_FORMAT.success,
       });
     } catch (error) {
-      // 실패 메시지
       setProgressInfo({
         title: DIALOG_MESSAGES.SAVE_FORMAT.PROGRESS.error.title,
         description: DIALOG_MESSAGES.SAVE_FORMAT.PROGRESS.error.description,
@@ -366,6 +397,35 @@ export function EditorHeader({
       실행시간: new Date().toLocaleTimeString(),
       상태: LOG_MESSAGES.SAVE_FORMAT.cancel,
     });
+  };
+
+  // V1 편집 액션 핸들러 래퍼 (있으면 호출 + 로그)
+  const call = (name: string, fn?: () => void) => {
+    if (!fn) return;
+    console.log(`🧭 [EditorHeader] 편집 액션: ${name}`, {
+      실행시간: new Date().toLocaleTimeString(),
+    });
+    fn();
+  };
+
+  const callResize = (factor: number) => {
+    if (!onResizeSelected) return;
+    console.log('🧭 [EditorHeader] 편집 액션: resizeSelected', {
+      factor,
+      실행시간: new Date().toLocaleTimeString(),
+    });
+    onResizeSelected(factor);
+  };
+
+  const callAdd = (
+    t: 'circleslash' | 'textbox' | 'checkbox' | 'calendar' | 'signature'
+  ) => {
+    if (!onAddOverlay) return;
+    console.log('🧭 [EditorHeader] 편집 액션: addOverlay', {
+      type: t,
+      실행시간: new Date().toLocaleTimeString(),
+    });
+    onAddOverlay(t);
   };
 
   return (
@@ -434,13 +494,7 @@ export function EditorHeader({
                 size="sm"
                 onClick={() => handleCategoryClick(category)}
                 disabled={isDisabled}
-                className={`text-white p-2 transition-colors ${
-                  isDisabled
-                    ? 'opacity-30 cursor-not-allowed hover:bg-transparent'
-                    : isSelected
-                      ? 'bg-white/20 hover:bg-white/30'
-                      : 'hover:bg-white/20'
-                }`}
+                className={`text-white p-2 transition-colors ${isDisabled ? 'opacity-30 cursor-not-allowed hover:bg-transparent' : isSelected ? 'bg-white/20 hover:bg-white/30' : 'hover:bg-white/20'}`}
                 title={
                   isDisabled
                     ? `${category.label} (비활성화 - ${totalPages}페이지)`
@@ -451,6 +505,55 @@ export function EditorHeader({
               </Button>
             );
           })}
+        </div>
+
+        {/* V1 빠른 추가 (옵션) */}
+        <div className="hidden md:flex items-center space-x-1 ml-4">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-white hover:bg-white/20 p-2"
+            onClick={() => callAdd('circleslash')}
+            title="써클앤슬래시 추가"
+          >
+            <Layers className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-white hover:bg-white/20 p-2"
+            onClick={() => callAdd('textbox')}
+            title="텍스트박스 추가"
+          >
+            <Type className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-white hover:bg-white/20 p-2"
+            onClick={() => callAdd('checkbox')}
+            title="체크박스 추가"
+          >
+            <CheckSquare className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-white hover:bg-white/20 p-2"
+            onClick={() => callAdd('calendar')}
+            title="캘린더 추가"
+          >
+            <Calendar className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-white hover:bg-white/20 p-2"
+            onClick={() => callAdd('signature')}
+            title="서명 추가"
+          >
+            <PenTool className="h-4 w-4" />
+          </Button>
         </div>
       </div>
 
@@ -464,9 +567,7 @@ export function EditorHeader({
         <Button
           variant="ghost"
           size="sm"
-          className={`${networkStatusColor} transition-all duration-300 p-2 ${networkStatusBg} ${
-            !isNetworkAvailable ? 'animate-pulse' : ''
-          }`}
+          className={`${networkStatusColor} transition-all duration-300 p-2 ${networkStatusBg} ${!isNetworkAvailable ? 'animate-pulse' : ''}`}
           title={
             isCheckingConnection
               ? '네트워크 연결 확인 중...'
@@ -488,11 +589,7 @@ export function EditorHeader({
           variant="ghost"
           size="sm"
           onClick={onTogglePersist}
-          className={`text-white transition-colors p-2 ${
-            isPersistEnabled
-              ? 'bg-blue-500/30 hover:bg-blue-500/40 border border-blue-400'
-              : 'bg-gray-500/30 hover:bg-gray-500/40 border border-gray-400'
-          }`}
+          className={`text-white transition-colors p-2 ${isPersistEnabled ? 'bg-blue-500/30 hover:bg-blue-500/40 border border-blue-400' : 'bg-gray-500/30 hover:bg-gray-500/40 border border-gray-400'}`}
           title={
             isPersistEnabled
               ? MENU_LABELS.DEV.statePersistTooltipOn
@@ -548,23 +645,18 @@ export function EditorHeader({
             variant="ghost"
             size="sm"
             onClick={onTogglePageMode}
-            className={`text-white hover:bg-white/20 transition-colors px-3 py-1 ${
-              totalPages === 0
-                ? 'bg-red-500/30 border border-red-400'
-                : 'bg-green-500/30 border border-green-400'
-            }`}
+            className={`text-white hover:bg-white/20 transition-colors px-3 py-1 ${totalPages === 0 ? 'bg-red-500/30 border border-red-400' : 'bg-green-500/30 border border-green-400'}`}
             title={`현재: ${totalPages}페이지 (클릭하여 ${totalPages === 0 ? '37페이지로' : '0페이지로'} 전환)`}
           >
             {totalPages === 0 ? '0P' : '37P'}
           </Button>
         )}
+
         <Button
           variant="ghost"
           size="sm"
           onClick={onToggleOverlay}
-          className={`text-white hover:bg-white/20 transition-colors ${
-            isOverlayVisible ? 'bg-white/20' : ''
-          }`}
+          className={`text-white hover:bg-white/20 transition-colors ${isOverlayVisible ? 'bg-white/20' : ''}`}
           title={
             isOverlayVisible
               ? MENU_LABELS.OVERLAY.hide
@@ -578,6 +670,122 @@ export function EditorHeader({
           )}
           {MENU_LABELS.OVERLAY.label}
         </Button>
+
+        {/* ---- V1 정렬/분배/크기 & 초기화 퀵패널 (옵션) ---- */}
+        <div className="hidden lg:flex items-center gap-1 ml-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            title="좌 정렬"
+            className="text-white p-2 hover:bg-white/20"
+            onClick={() => call('alignLeft', onAlignLeft)}
+          >
+            <AlignLeft className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            title="가로 중앙"
+            className="text-white p-2 hover:bg-white/20"
+            onClick={() => call('alignHCenter', onAlignCenterH)}
+          >
+            <AlignCenter className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            title="우 정렬"
+            className="text-white p-2 hover:bg-white/20"
+            onClick={() => call('alignRight', onAlignRight)}
+          >
+            <AlignRight className="h-4 w-4" />
+          </Button>
+          <span className="w-px h-5 bg-white/30 mx-1" />
+          <Button
+            variant="ghost"
+            size="sm"
+            title="상 정렬"
+            className="text-white p-2 hover:bg-white/20"
+            onClick={() => call('alignTop', onAlignTop)}
+          >
+            <ArrowUp className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            title="세로 중앙"
+            className="text-white p-2 hover:bg-white/20"
+            onClick={() => call('alignVCenter', onAlignCenterV)}
+          >
+            <AlignJustify className="h-4 w-4 rotate-90" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            title="하 정렬"
+            className="text-white p-2 hover:bg-white/20"
+            onClick={() => call('alignBottom', onAlignBottom)}
+          >
+            <ArrowDown className="h-4 w-4" />
+          </Button>
+          <span className="w-px h-5 bg-white/30 mx-1" />
+          <Button
+            variant="ghost"
+            size="sm"
+            title="가로 간격"
+            className="text-white p-2 hover:bg-white/20"
+            onClick={() => call('distributeHorizontally', onDistributeH)}
+          >
+            <ArrowLeftRight className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            title="세로 간격"
+            className="text-white p-2 hover:bg-white/20"
+            onClick={() => call('distributeVertically', onDistributeV)}
+          >
+            <ArrowUpDown className="h-4 w-4" />
+          </Button>
+          <span className="w-px h-5 bg-white/30 mx-1" />
+          <Button
+            variant="ghost"
+            size="sm"
+            title="크게"
+            className="text-white p-2 hover:bg-white/20"
+            onClick={() => callResize(1.1)}
+          >
+            <Plus className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            title="작게"
+            className="text-white p-2 hover:bg-white/20"
+            onClick={() => callResize(0.9)}
+          >
+            <Minus className="h-4 w-4" />
+          </Button>
+          <span className="w-px h-5 bg-white/30 mx-1" />
+          <Button
+            variant="ghost"
+            size="sm"
+            title="현재 페이지 초기화"
+            className="text-white p-2 hover:bg-white/20"
+            onClick={() => call('clearCurrentPage', onClearCurrentPage)}
+          >
+            <Eraser className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            title="전체 초기화"
+            className="text-white p-2 hover:bg-white/20"
+            onClick={() => call('clearAll', onClearAll)}
+          >
+            <Eraser className="h-4 w-4" />
+          </Button>
+        </div>
       </div>
 
       {/* PDF 원본 불러오기 확인 다이얼로그 */}

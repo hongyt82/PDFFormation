@@ -93,6 +93,13 @@ export interface EditorState {
   resetAllState: () => void;
   togglePersist: () => void;
   updateMetadata: () => void;
+
+  // 선택: 제너릭 부분 업데이트 (V1 이식 호환)
+  updateComponent?: (
+    page: number,
+    id: string,
+    partial: Partial<PageComponent>
+  ) => void;
 }
 
 /**
@@ -152,16 +159,15 @@ const storage = createJSONStorage<EditorState>(() => ({
           시간: new Date().toLocaleTimeString(),
         });
       }
-      return value;
+      return value as any;
     } catch (error) {
       console.error('❌ [EditorStore] 상태 복원 실패:', error);
-      return null;
+      return null as any;
     }
   },
   setItem: async (name: string, value: unknown) => {
     try {
       const state = value as EditorState;
-      // isPersistEnabled가 false면 저장하지 않음
       if (!state.isPersistEnabled) {
         console.log('⏸️ [EditorStore] 상태 저장 건너뛰기 (비활성화됨)');
         return;
@@ -251,7 +257,6 @@ export const useEditorStore = create<EditorState>()(
           시간: new Date().toLocaleTimeString(),
         });
 
-        // 페이지 수가 변경되면 더미 페이지 데이터 재생성
         const pages = total > 0 ? generateDummyPages(total) : [];
         set({
           totalPages: total,
@@ -474,7 +479,6 @@ export const useEditorStore = create<EditorState>()(
         });
         set({ isPersistEnabled: newValue });
 
-        // 비활성화 시 저장된 상태 삭제
         if (!newValue) {
           del('editor-storage')
             .then(() => {
@@ -494,17 +498,33 @@ export const useEditorStore = create<EditorState>()(
           },
         });
       },
+      // 선택: V1 스타일 부분 업데이트(있으면 사용, 없어도 무해)
+      // updateComponent: (page, id, partial) => {
+      //   const state = get();
+      //   const pages = [...state.pages];
+      //   const idx = pages.findIndex(p => p.pageNumber === page);
+      //   if (idx === -1) return;
+      //   const comps = pages[idx].components.map(c =>
+      //     c.id === id ? { ...c, ...partial } : c
+      //   );
+      //   pages[idx] = {
+      //     ...pages[idx],
+      //     components: comps,
+      //     metadata: {
+      //       lastModified: new Date().toISOString(),
+      //       componentCount: comps.length,
+      //     },
+      //   };
+      //   set({ pages, isModified: true });
+      // },
     }),
     {
       name: 'editor-storage',
       storage,
       partialize: state => {
-        // isPersistEnabled가 false면 저장하지 않음
         if (!state.isPersistEnabled) {
           return {} as EditorState;
         }
-
-        // 전체 상태 저장
         return {
           selectedCategory: state.selectedCategory,
           selectedTool: state.selectedTool,
