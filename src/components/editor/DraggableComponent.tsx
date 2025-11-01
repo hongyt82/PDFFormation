@@ -22,6 +22,17 @@ interface DraggableComponentProps {
   children: ReactNode;
   onPositionChange?: (x: number, y: number) => void;
   onSizeChange?: (width: number, height: number) => void;
+  /**
+   * \n[V1 호환용]\n
+   * 하나의 콜백에서 x/y/width/height를 한번에 받는 형태
+   * (있으면 호출, 없으면 무시)
+   */
+  onMoveResize?: (next: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }) => void;
   onDelete?: () => void;
   resizable?: boolean;
   className?: string;
@@ -38,6 +49,7 @@ export function DraggableComponent({
   children,
   onPositionChange,
   onSizeChange,
+  onMoveResize,
   onDelete,
   resizable = false,
   className = '',
@@ -115,6 +127,16 @@ export function DraggableComponent({
     updateComponentSize,
     onSizeChange,
   ]);
+
+  // \n[V1 호환] 위치/크기 변화가 있을 때 단일 콜백도 호출
+  useEffect(() => {
+    onMoveResize?.({
+      x: position.x,
+      y: position.y,
+      width: position.width,
+      height: position.height,
+    });
+  }, [position.x, position.y, position.width, position.height, onMoveResize]);
 
   // 마우스 다운 - 드래그 시작
   const handleMouseDown = (e: React.MouseEvent) => {

@@ -51,22 +51,36 @@ export type ToolCategory =
   | null;
 
 interface EditorHeaderProps {
+  // 파일/서식
   onImportPDF?: () => void;
   onFormatPDF?: () => void;
+
+  // V1 상단 버튼용 추가 (문서키/복원/JSON저장/다른이름)
+  onSetDocumentKey?: () => void;
+  onRestoreJSON?: () => void;
+  onSaveAsJSON?: () => void;
+
+  // 카테고리/오버레이
   selectedCategory?: ToolCategory;
   onCategorySelect?: (category: ToolCategory) => void;
   isOverlayVisible?: boolean;
   onToggleOverlay?: () => void;
+
+  // 페이지 관련
   totalPages?: number;
   onTogglePageMode?: () => void;
   onResetAllPages?: () => void;
   onResetCurrentPage?: () => void;
+
+  // 저장/복원
   onSaveAllPagesJSON?: () => void;
   onSaveCurrentPageJSON?: () => void;
+
+  // 퍼시스트
   isPersistEnabled?: boolean;
   onTogglePersist?: () => void;
 
-  // 아래는 V1 편집기 기능을 트리거하기 위한 선택적 콜백(있으면 호출)
+  // ====== V1 편집 콜백 (옵션, 있으면 호출) ======
   onAlignLeft?: () => void;
   onAlignCenterH?: () => void;
   onAlignRight?: () => void;
@@ -86,6 +100,9 @@ interface EditorHeaderProps {
 export function EditorHeader({
   onImportPDF,
   onFormatPDF,
+  onSetDocumentKey,
+  onRestoreJSON,
+  onSaveAsJSON,
   selectedCategory,
   onCategorySelect,
   isOverlayVisible,
@@ -98,7 +115,7 @@ export function EditorHeader({
   onSaveCurrentPageJSON,
   isPersistEnabled = true,
   onTogglePersist,
-  // V1 액션 콜백들(옵션)
+  // V1 액션
   onAlignLeft,
   onAlignCenterH,
   onAlignRight,
@@ -112,6 +129,7 @@ export function EditorHeader({
   onClearCurrentPage,
   onClearAll,
 }: EditorHeaderProps) {
+  // ===== 상태 (V2 로그 유지) =====
   const [showResetAllPagesDialog, setShowResetAllPagesDialog] = useState(false);
   const [showResetCurrentPageDialog, setShowResetCurrentPageDialog] =
     useState(false);
@@ -125,12 +143,11 @@ export function EditorHeader({
     showLoading: false,
   });
 
-  // 네트워크 상태 모니터링
+  // 네트워크 상태 (V2 유지)
   const { isOnline, quality } = useNetworkMonitoring();
   const [isNetworkConnected, setIsNetworkConnected] = useState(true);
   const [isCheckingConnection, setIsCheckingConnection] = useState(false);
 
-  // 네트워크 연결 상태 확인
   useEffect(() => {
     const checkConnection = async () => {
       setIsCheckingConnection(true);
@@ -144,16 +161,11 @@ export function EditorHeader({
       }
     };
 
-    // 초기 연결 확인
     checkConnection();
-
-    // 주기적으로 연결 상태 확인 (30초마다)
     const interval = setInterval(checkConnection, 30000);
-
     return () => clearInterval(interval);
   }, []);
 
-  // 네트워크 상태에 따른 표시 로직
   const isNetworkAvailable = isOnline && isNetworkConnected;
   const networkStatusColor = isNetworkAvailable
     ? 'text-green-400'
@@ -225,10 +237,8 @@ export function EditorHeader({
     onCategorySelect?.(newSelection);
   };
 
-  const handleResetAllPages = () => {
-    setShowResetAllPagesDialog(true);
-  };
-
+  // ====== V1 confirm 로깅 복원 (V2 로그는 유지) ======
+  const handleResetAllPages = () => setShowResetAllPagesDialog(true);
   const handleConfirmResetAllPages = () => {
     console.log('🔄 [EditorHeader] 전체 페이지 초기화 확인:', {
       실행시간: new Date().toLocaleTimeString(),
@@ -237,17 +247,12 @@ export function EditorHeader({
     });
     onResetAllPages?.();
   };
-
   const handleCancelResetAllPages = () => {
     console.log('🔄 [EditorHeader] 전체 페이지 초기화 취소:', {
       실행시간: new Date().toLocaleTimeString(),
       기능: LOG_MESSAGES.RESET_SETTINGS.cancel,
       상태: '취소 완료',
     });
-  };
-
-  const handleResetCurrentPage = () => {
-    setShowResetCurrentPageDialog(true);
   };
 
   const handleConfirmResetCurrentPage = () => {
@@ -258,7 +263,6 @@ export function EditorHeader({
     });
     onResetCurrentPage?.();
   };
-
   const handleCancelResetCurrentPage = () => {
     console.log('🔄 [EditorHeader] 현재 페이지 초기화 취소:', {
       실행시간: new Date().toLocaleTimeString(),
@@ -275,7 +279,6 @@ export function EditorHeader({
     });
     onSaveAllPagesJSON?.();
   };
-
   const handleSaveCurrentPageJSON = () => {
     console.log('💾 [EditorHeader] 현재 페이지 JSON 파일 저장 클릭:', {
       실행시간: new Date().toLocaleTimeString(),
@@ -285,10 +288,8 @@ export function EditorHeader({
     onSaveCurrentPageJSON?.();
   };
 
-  const handleImportPDF = () => {
-    setShowImportDialog(true);
-  };
-
+  // Import / Save Format (V2 진행창 + V1 confirm 스타일 유지)
+  const handleImportClick = () => setShowImportDialog(true);
   const handleConfirmImport = async () => {
     setProgressInfo({
       title: DIALOG_MESSAGES.IMPORT_PDF.PROGRESS.loading.title,
@@ -305,7 +306,7 @@ export function EditorHeader({
     });
 
     try {
-      await new Promise(resolve => setTimeout(resolve, 1500));
+      await new Promise(r => setTimeout(r, 1500));
       onImportPDF?.();
 
       setProgressInfo({
@@ -314,7 +315,6 @@ export function EditorHeader({
         variant: 'success',
         showLoading: false,
       });
-
       console.log('✅ [EditorHeader] PDF 원본 불러오기 완료:', {
         실행시간: new Date().toLocaleTimeString(),
         상태: LOG_MESSAGES.IMPORT_PDF.success,
@@ -326,7 +326,6 @@ export function EditorHeader({
         variant: 'error',
         showLoading: false,
       });
-
       console.error('❌ [EditorHeader] PDF 원본 불러오기 실패:', {
         실행시간: new Date().toLocaleTimeString(),
         상태: LOG_MESSAGES.IMPORT_PDF.error,
@@ -334,7 +333,6 @@ export function EditorHeader({
       });
     }
   };
-
   const handleCancelImport = () => {
     console.log('📄 [EditorHeader] PDF 원본 불러오기 취소:', {
       실행시간: new Date().toLocaleTimeString(),
@@ -342,10 +340,7 @@ export function EditorHeader({
     });
   };
 
-  const handleSaveFormat = () => {
-    setShowSaveFormatDialog(true);
-  };
-
+  const handleSaveFormatClick = () => setShowSaveFormatDialog(true);
   const handleConfirmSaveFormat = async () => {
     setProgressInfo({
       title: DIALOG_MESSAGES.SAVE_FORMAT.PROGRESS.loading.title,
@@ -362,7 +357,7 @@ export function EditorHeader({
     });
 
     try {
-      await new Promise(resolve => setTimeout(resolve, 1500));
+      await new Promise(r => setTimeout(r, 1500));
       onFormatPDF?.();
 
       setProgressInfo({
@@ -371,7 +366,6 @@ export function EditorHeader({
         variant: 'success',
         showLoading: false,
       });
-
       console.log('✅ [EditorHeader] PDF 원본 서식화 저장 완료:', {
         실행시간: new Date().toLocaleTimeString(),
         상태: LOG_MESSAGES.SAVE_FORMAT.success,
@@ -383,7 +377,6 @@ export function EditorHeader({
         variant: 'error',
         showLoading: false,
       });
-
       console.error('❌ [EditorHeader] PDF 원본 서식화 저장 실패:', {
         실행시간: new Date().toLocaleTimeString(),
         상태: LOG_MESSAGES.SAVE_FORMAT.error,
@@ -391,7 +384,6 @@ export function EditorHeader({
       });
     }
   };
-
   const handleCancelSaveFormat = () => {
     console.log('💾 [EditorHeader] PDF 원본 서식화 저장 취소:', {
       실행시간: new Date().toLocaleTimeString(),
@@ -399,7 +391,7 @@ export function EditorHeader({
     });
   };
 
-  // V1 편집 액션 핸들러 래퍼 (있으면 호출 + 로그)
+  // ====== V1 퀵액션 콜백 래퍼 ======
   const call = (name: string, fn?: () => void) => {
     if (!fn) return;
     console.log(`🧭 [EditorHeader] 편집 액션: ${name}`, {
@@ -407,7 +399,6 @@ export function EditorHeader({
     });
     fn();
   };
-
   const callResize = (factor: number) => {
     if (!onResizeSelected) return;
     console.log('🧭 [EditorHeader] 편집 액션: resizeSelected', {
@@ -416,7 +407,6 @@ export function EditorHeader({
     });
     onResizeSelected(factor);
   };
-
   const callAdd = (
     t: 'circleslash' | 'textbox' | 'checkbox' | 'calendar' | 'signature'
   ) => {
@@ -443,10 +433,10 @@ export function EditorHeader({
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="start"
-            className="w-72 bg-white border border-gray-200 shadow-lg rounded-lg"
+            className="w-[320px] bg-white border border-gray-200 shadow-lg rounded-lg py-2"
           >
             <DropdownMenuItem
-              onClick={handleImportPDF}
+              onClick={handleImportClick}
               className="cursor-pointer hover:bg-gray-50 px-4 py-3 rounded-md mx-1 my-1 transition-colors"
             >
               <span className="text-sm font-medium text-gray-800">
@@ -462,7 +452,7 @@ export function EditorHeader({
               </span>
             </DropdownMenuItem>
             <DropdownMenuItem
-              onClick={handleResetCurrentPage}
+              onClick={() => setShowResetCurrentPageDialog(true)}
               className="cursor-pointer hover:bg-gray-50 px-4 py-3 rounded-md mx-1 my-1 transition-colors"
             >
               <span className="text-sm font-medium text-gray-800">
@@ -470,13 +460,65 @@ export function EditorHeader({
               </span>
             </DropdownMenuItem>
             <DropdownMenuItem
-              onClick={handleSaveFormat}
+              onClick={handleSaveFormatClick}
               className="cursor-pointer hover:bg-gray-50 px-4 py-3 rounded-md mx-1 my-1 transition-colors"
             >
               <span className="text-sm font-medium text-gray-800">
                 {MENU_LABELS.MAIN.saveFormat}
               </span>
             </DropdownMenuItem>
+
+            {/* ----- 여기부터: 하단 고정 액션 버튼 묶음 ----- */}
+            <div className="my-2 mx-2 h-px bg-gray-200" />
+            <div className="px-2 pb-2">
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="justify-center"
+                  onClick={() => {
+                    console.log('🪪 [EditorHeader] 문서키 설정 클릭');
+                    onSetDocumentKey?.();
+                  }}
+                >
+                  문서키
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="justify-center"
+                  onClick={() => {
+                    console.log('♻️ [EditorHeader] JSON 복원 클릭');
+                    onRestoreJSON?.();
+                  }}
+                >
+                  복원
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="justify-center"
+                  onClick={() => {
+                    console.log('💾 [EditorHeader] JSON 저장 클릭');
+                    onSaveAsJSON?.();
+                  }}
+                >
+                  JSON 저장
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="justify-center"
+                  onClick={() => {
+                    console.log('📝 [EditorHeader] 다른이름 저장 클릭');
+                    onFormatPDF?.(); // 필요 시 별도 핸들러로 교체 가능
+                  }}
+                >
+                  다른이름
+                </Button>
+              </div>
+            </div>
+            {/* ----- 하단 버튼 끝 ----- */}
           </DropdownMenuContent>
         </DropdownMenu>
 
@@ -486,7 +528,6 @@ export function EditorHeader({
             const IconComponent = category.icon;
             const isSelected = selectedCategory === category.id;
             const isDisabled = totalPages === 0;
-
             return (
               <Button
                 key={category.id}
@@ -494,7 +535,13 @@ export function EditorHeader({
                 size="sm"
                 onClick={() => handleCategoryClick(category)}
                 disabled={isDisabled}
-                className={`text-white p-2 transition-colors ${isDisabled ? 'opacity-30 cursor-not-allowed hover:bg-transparent' : isSelected ? 'bg-white/20 hover:bg-white/30' : 'hover:bg-white/20'}`}
+                className={`text-white p-2 transition-colors ${
+                  isDisabled
+                    ? 'opacity-30 cursor-not-allowed hover:bg-transparent'
+                    : isSelected
+                      ? 'bg-white/20 hover:bg-white/30'
+                      : 'hover:bg-white/20'
+                }`}
                 title={
                   isDisabled
                     ? `${category.label} (비활성화 - ${totalPages}페이지)`
@@ -557,13 +604,13 @@ export function EditorHeader({
         </div>
       </div>
 
-      {/* PDF 타이틀 - 헤더 정중앙 */}
+      {/* 중앙 타이틀 */}
       <div className="absolute left-1/2 top-1/2 transform -translate-x-1/2 -translate-y-1/2">
         <h1 className="text-white font-medium whitespace-nowrap">주기-3592</h1>
       </div>
 
       <div className="flex items-center space-x-2 flex-1 justify-end">
-        {/* 네트워크 연결 상태 표시 */}
+        {/* 네트워크 상태 */}
         <Button
           variant="ghost"
           size="sm"
@@ -584,12 +631,16 @@ export function EditorHeader({
           )}
         </Button>
 
-        {/* 상태 저장 토글 버튼 */}
+        {/* 상태 저장 토글 */}
         <Button
           variant="ghost"
           size="sm"
           onClick={onTogglePersist}
-          className={`text-white transition-colors p-2 ${isPersistEnabled ? 'bg-blue-500/30 hover:bg-blue-500/40 border border-blue-400' : 'bg-gray-500/30 hover:bg-gray-500/40 border border-gray-400'}`}
+          className={`text-white transition-colors p-2 ${
+            isPersistEnabled
+              ? 'bg-blue-500/30 hover:bg-blue-500/40 border border-blue-400'
+              : 'bg-gray-500/30 hover:bg-gray-500/40 border border-gray-400'
+          }`}
           title={
             isPersistEnabled
               ? MENU_LABELS.DEV.statePersistTooltipOn
@@ -603,7 +654,7 @@ export function EditorHeader({
           )}
         </Button>
 
-        {/* 개발용 버튼 */}
+        {/* 개발용 메뉴 */}
         {IS_DEV && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -640,18 +691,24 @@ export function EditorHeader({
           </DropdownMenu>
         )}
 
+        {/* 페이지 모드 토글 (DEV) */}
         {IS_DEV && (
           <Button
             variant="ghost"
             size="sm"
             onClick={onTogglePageMode}
-            className={`text-white hover:bg-white/20 transition-colors px-3 py-1 ${totalPages === 0 ? 'bg-red-500/30 border border-red-400' : 'bg-green-500/30 border border-green-400'}`}
+            className={`text-white hover:bg-white/20 transition-colors px-3 py-1 ${
+              totalPages === 0
+                ? 'bg-red-500/30 border border-red-400'
+                : 'bg-green-500/30 border border-green-400'
+            }`}
             title={`현재: ${totalPages}페이지 (클릭하여 ${totalPages === 0 ? '37페이지로' : '0페이지로'} 전환)`}
           >
             {totalPages === 0 ? '0P' : '37P'}
           </Button>
         )}
 
+        {/* 오버레이 토글 */}
         <Button
           variant="ghost"
           size="sm"
@@ -671,7 +728,7 @@ export function EditorHeader({
           {MENU_LABELS.OVERLAY.label}
         </Button>
 
-        {/* ---- V1 정렬/분배/크기 & 초기화 퀵패널 (옵션) ---- */}
+        {/* V1 정렬/분배/크기 & 초기화 퀵패널 */}
         <div className="hidden lg:flex items-center gap-1 ml-2">
           <Button
             variant="ghost"
@@ -788,7 +845,7 @@ export function EditorHeader({
         </div>
       </div>
 
-      {/* PDF 원본 불러오기 확인 다이얼로그 */}
+      {/* ===== Dialogs (V1 confirm + V2 진행창 모두 유지) ===== */}
       <ConfirmDialog
         open={showImportDialog}
         onOpenChange={setShowImportDialog}
@@ -801,7 +858,6 @@ export function EditorHeader({
         variant="default"
       />
 
-      {/* PDF 원본 서식화 저장 확인 다이얼로그 */}
       <ConfirmDialog
         open={showSaveFormatDialog}
         onOpenChange={setShowSaveFormatDialog}
@@ -814,7 +870,6 @@ export function EditorHeader({
         variant="default"
       />
 
-      {/* 전체 페이지 초기화 확인 다이얼로그 */}
       <ConfirmDialog
         open={showResetAllPagesDialog}
         onOpenChange={setShowResetAllPagesDialog}
@@ -827,7 +882,6 @@ export function EditorHeader({
         variant="destructive"
       />
 
-      {/* 현재 페이지 초기화 확인 다이얼로그 */}
       <ConfirmDialog
         open={showResetCurrentPageDialog}
         onOpenChange={setShowResetCurrentPageDialog}
@@ -840,7 +894,6 @@ export function EditorHeader({
         variant="destructive"
       />
 
-      {/* 진행 상태 다이얼로그 */}
       <InfoDialog
         open={showProgressDialog}
         onOpenChange={setShowProgressDialog}

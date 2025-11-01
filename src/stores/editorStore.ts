@@ -22,6 +22,11 @@ export interface PageComponent {
   height: number;
   content?: string;
   style?: Record<string, unknown>;
+  // V1 JSON 호환을 위한 % 기반 좌표(있으면 사용)
+  xPct?: number;
+  yPct?: number;
+  wPct?: number;
+  hPct?: number;
 }
 
 export interface PageData {
@@ -90,16 +95,24 @@ export interface EditorState {
     height: number
   ) => void;
   removeComponent: (pageNumber: number, componentId: string) => void;
+
+  /**
+   * [V1/V2 호환]
+   * - V2에서 사용하는 전체 객체 갱신: updateComponent(page, component)
+   * - V1 스타일 부분 갱신: updateComponent(page, id, partial)
+   */
+  updateComponent: {
+    (pageNumber: number, component: PageComponent): void;
+    (
+      pageNumber: number,
+      componentId: string,
+      partial: Partial<PageComponent>
+    ): void;
+  };
+
   resetAllState: () => void;
   togglePersist: () => void;
   updateMetadata: () => void;
-
-  // 선택: 제너릭 부분 업데이트 (V1 이식 호환)
-  updateComponent?: (
-    page: number,
-    id: string,
-    partial: Partial<PageComponent>
-  ) => void;
 }
 
 /**
@@ -159,15 +172,16 @@ const storage = createJSONStorage<EditorState>(() => ({
           시간: new Date().toLocaleTimeString(),
         });
       }
-      return value as any;
+      return value;
     } catch (error) {
       console.error('❌ [EditorStore] 상태 복원 실패:', error);
-      return null as any;
+      return null;
     }
   },
   setItem: async (name: string, value: unknown) => {
     try {
       const state = value as EditorState;
+      // isPersistEnabled가 false면 저장하지 않음
       if (!state.isPersistEnabled) {
         console.log('⏸️ [EditorStore] 상태 저장 건너뛰기 (비활성화됨)');
         return;
@@ -257,6 +271,7 @@ export const useEditorStore = create<EditorState>()(
           시간: new Date().toLocaleTimeString(),
         });
 
+        // 페이지 수가 변경되면 더미 페이지 데이터 재생성
         const pages = total > 0 ? generateDummyPages(total) : [];
         set({
           totalPages: total,
@@ -456,6 +471,56 @@ export const useEditorStore = create<EditorState>()(
         }
       },
 
+      // \n[V1/V2 호환] updateComponent 오버로드 구현
+      updateComponent: ((pageNumber: number, a: any, b?: any) => {
+        const state = get();
+        const pages = [...state.pages];
+        const pageIndex = pages.findIndex(p => p.pageNumber === pageNumber);
+        if (pageIndex === -1) return;
+
+        // 형태1: (page, component)
+        if (typeof a === 'object' && a && typeof a.id === 'string') {
+          const comp: PageComponent = a as PageComponent;
+          const idx = pages[pageIndex].components.findIndex(
+            c => c.id === comp.id
+          );
+          const list = [...pages[pageIndex].components];
+          if (idx === -1) {
+            list.push(comp);
+          } else {
+            list[idx] = { ...list[idx], ...comp };
+          }
+          pages[pageIndex] = {
+            ...pages[pageIndex],
+            components: list,
+            metadata: {
+              lastModified: new Date().toISOString(),
+              componentCount: list.length,
+            },
+          };
+          set({ pages, isModified: true });
+          return;
+        }
+
+        // 형태2: (page, id, partial)
+        if (typeof a === 'string') {
+          const componentId = a as string;
+          const partial = (b || {}) as Partial<PageComponent>;
+          const list = pages[pageIndex].components.map(c =>
+            c.id === componentId ? { ...c, ...partial } : c
+          );
+          pages[pageIndex] = {
+            ...pages[pageIndex],
+            components: list,
+            metadata: {
+              lastModified: new Date().toISOString(),
+              componentCount: list.length,
+            },
+          };
+          set({ pages, isModified: true });
+        }
+      }) as EditorState['updateComponent'],
+
       resetAllState: () => {
         console.log('🔄 [EditorStore] 전체 상태 초기화:', {
           시간: new Date().toLocaleTimeString(),
@@ -479,6 +544,7 @@ export const useEditorStore = create<EditorState>()(
         });
         set({ isPersistEnabled: newValue });
 
+        // 비활성화 시 저장된 상태 삭제
         if (!newValue) {
           del('editor-storage')
             .then(() => {
@@ -498,33 +564,17 @@ export const useEditorStore = create<EditorState>()(
           },
         });
       },
-      // 선택: V1 스타일 부분 업데이트(있으면 사용, 없어도 무해)
-      // updateComponent: (page, id, partial) => {
-      //   const state = get();
-      //   const pages = [...state.pages];
-      //   const idx = pages.findIndex(p => p.pageNumber === page);
-      //   if (idx === -1) return;
-      //   const comps = pages[idx].components.map(c =>
-      //     c.id === id ? { ...c, ...partial } : c
-      //   );
-      //   pages[idx] = {
-      //     ...pages[idx],
-      //     components: comps,
-      //     metadata: {
-      //       lastModified: new Date().toISOString(),
-      //       componentCount: comps.length,
-      //     },
-      //   };
-      //   set({ pages, isModified: true });
-      // },
     }),
     {
       name: 'editor-storage',
       storage,
       partialize: state => {
+        // isPersistEnabled가 false면 저장하지 않음
         if (!state.isPersistEnabled) {
           return {} as EditorState;
         }
+
+        // 전체 상태 저장
         return {
           selectedCategory: state.selectedCategory,
           selectedTool: state.selectedTool,
