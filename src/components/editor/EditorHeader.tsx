@@ -3,32 +3,20 @@ import {
   Calendar,
   CheckSquare,
   Circle,
-  Code2,
   Database,
   DatabaseZap,
   Eye,
   EyeOff,
-  Menu,
   PenTool,
   Type,
-  Wifi,
-  WifiOff,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { IS_DEV } from '../../constants/config';
-import { DIALOG_MESSAGES, LOG_MESSAGES } from '../../constants/dialogMessages';
+import { useState } from 'react';
 import { MENU_LABELS } from '../../constants/mainmenu';
-import { checkNetworkConnection, useNetworkMonitoring } from '../../utils';
-import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
-import { InfoDialog } from '../common/InfoDialog.tsx';
 import { Button } from '../ui/button.tsx';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '../ui/dropdown-menu.tsx';
 
+/**
+ * 에디터에서 사용하는 도구 카테고리
+ */
 export type ToolCategory =
   | 'ban'
   | 'textbox'
@@ -39,122 +27,135 @@ export type ToolCategory =
   | null;
 
 interface EditorHeaderProps {
-  onImportPDF?: () => void;
-  onFormatPDF?: () => void;
+  // 카테고리 / 오버레이 / 상태 저장
   selectedCategory?: ToolCategory;
-  onCategorySelect?: (category: ToolCategory) => void;
+  onCategorySelect?: (category: ToolCategory | null) => void;
   isOverlayVisible?: boolean;
   onToggleOverlay?: () => void;
   totalPages?: number;
-  onTogglePageMode?: () => void;
-  onResetAllPages?: () => void;
-  onResetCurrentPage?: () => void;
-  onSaveAllPagesJSON?: () => void;
-  onSaveCurrentPageJSON?: () => void;
   isPersistEnabled?: boolean;
   onTogglePersist?: () => void;
 
-  // ▼▼▼ 추가: v1 템플릿/파일 액션 콜백
+  // 템플릿/파일 액션
   onSaveTemplate?: () => void;
+  onSaveTemplateAs?: () => void; // JSON 다른 이름 저장
   onLoadTemplate?: (file: File) => void;
   onImportPdf?: (file: File) => void;
+
+  // 정렬/분배/크기/초기화 액션
+  onAlignLeft?: () => void;
+  onAlignHCenter?: () => void;
+  onAlignRight?: () => void;
+  onAlignTop?: () => void;
+  onAlignVCenter?: () => void;
+  onAlignBottom?: () => void;
+  onDistributeHorizontally?: () => void;
+  onDistributeVertically?: () => void;
+  onResizePlus?: () => void;
+  onResizeMinus?: () => void;
+  onClearPage?: () => void;
+  onClearAll?: () => void;
 }
 
 export function EditorHeader({
-  onImportPDF,
-  onFormatPDF,
   selectedCategory,
   onCategorySelect,
   isOverlayVisible,
   onToggleOverlay,
-  totalPages = 37,
-  onTogglePageMode,
-  onResetAllPages,
-  onResetCurrentPage,
-  onSaveAllPagesJSON,
-  onSaveCurrentPageJSON,
+  totalPages = 0,
   isPersistEnabled = true,
   onTogglePersist,
-
-  // ▼▼▼ 추가된 콜백들
   onSaveTemplate,
+  onSaveTemplateAs,
   onLoadTemplate,
   onImportPdf,
+  onAlignLeft,
+  onAlignHCenter,
+  onAlignRight,
+  onAlignTop,
+  onAlignVCenter,
+  onAlignBottom,
+  onDistributeHorizontally,
+  onDistributeVertically,
+  onResizePlus,
+  onResizeMinus,
+  onClearPage,
+  onClearAll,
 }: EditorHeaderProps) {
-  const [showResetAllPagesDialog, setShowResetAllPagesDialog] = useState(false);
-  const [showResetCurrentPageDialog, setShowResetCurrentPageDialog] =
-    useState(false);
-  const [showImportDialog, setShowImportDialog] = useState(false);
-  const [showSaveFormatDialog, setShowSaveFormatDialog] = useState(false);
-  const [showProgressDialog, setShowProgressDialog] = useState(false);
-  const [progressInfo, setProgressInfo] = useState({
-    title: '',
-    description: '',
-    variant: 'default' as 'default' | 'success' | 'error',
-    showLoading: false,
-  });
+  // PDF 한 번이라도 불러와야 JSON 관련 버튼/기능 활성화
+  const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
+  const [docKey, setDocKey] = useState<string>('DOC-0001');
 
-  // ▼▼▼ 추가: 파일 선택 헬퍼
+  // ==========================
+  // 파일 선택 헬퍼
+  // ==========================
   const pickPdfFile = () => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'application/pdf';
     input.onchange = () => {
       const f = input.files?.[0];
-      if (f) onImportPdf?.(f);
+      if (!f) return;
+      onImportPdf?.(f); // PDFWorkspace 로 전달
+      setHasPdfLoaded(true);
+      console.log('📄 [EditorHeader] PDF 불러오기:', {
+        file: f.name,
+        size: f.size,
+      });
     };
     input.click();
   };
 
   const pickJsonFile = () => {
+    if (!hasPdfLoaded) {
+      alert('먼저 PDF를 불러온 후 JSON 템플릿을 불러와 주세요.');
+      console.warn('[EditorHeader] JSON 불러오기 차단: PDF 미로드');
+      return;
+    }
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'application/json';
     input.onchange = () => {
       const f = input.files?.[0];
-      if (f) onLoadTemplate?.(f);
+      if (!f) return;
+      console.log('[EditorHeader] JSON 파일 선택:', {
+        name: f.name,
+        size: f.size,
+      });
+      onLoadTemplate?.(f);
     };
     input.click();
   };
 
-  // 네트워크 상태 모니터링
-  const { isOnline, quality } = useNetworkMonitoring();
-  const [isNetworkConnected, setIsNetworkConnected] = useState(true);
-  const [isCheckingConnection, setIsCheckingConnection] = useState(false);
+  const handleSaveTemplate = () => {
+    if (!hasPdfLoaded) {
+      alert('먼저 PDF와 템플릿을 로드한 뒤 저장할 수 있습니다.');
+      return;
+    }
+    console.log('💾 [EditorHeader] JSON 템플릿 저장');
+    onSaveTemplate?.();
+  };
 
-  // 네트워크 연결 상태 확인
-  useEffect(() => {
-    const checkConnection = async () => {
-      setIsCheckingConnection(true);
-      try {
-        const connected = await checkNetworkConnection();
-        setIsNetworkConnected(connected);
-      } catch (error) {
-        setIsNetworkConnected(false);
-      } finally {
-        setIsCheckingConnection(false);
-      }
-    };
+  const handleSaveTemplateAs = () => {
+    if (!hasPdfLoaded) {
+      alert('먼저 PDF와 템플릿을 로드한 뒤 저장할 수 있습니다.');
+      return;
+    }
+    console.log('💾 [EditorHeader] JSON 템플릿 다른 이름으로 저장');
+    onSaveTemplateAs?.();
+  };
 
-    // 초기 연결 확인
-    checkConnection();
+  const handleSetDocKey = () => {
+    const next = window.prompt('문서 키를 입력하세요.', docKey);
+    if (next && next.trim()) {
+      setDocKey(next.trim());
+      console.log('🔑 [EditorHeader] 문서키 변경:', next.trim());
+    }
+  };
 
-    // 주기적으로 연결 상태 확인 (30초마다)
-    const interval = setInterval(checkConnection, 30000);
-
-    return () => clearInterval(interval);
-  }, []);
-
-  // 네트워크 상태에 따른 표시 로직
-  const isNetworkAvailable = isOnline && isNetworkConnected;
-  const networkStatusColor = isNetworkAvailable
-    ? 'text-green-400'
-    : 'text-red-400';
-  const networkStatusBg = isNetworkAvailable
-    ? 'bg-green-500/20 hover:bg-green-500/30'
-    : 'bg-red-500/20 hover:bg-red-500/30 border border-red-400/50';
-  const NetworkStatusIcon = isNetworkAvailable ? Wifi : WifiOff;
-
+  // ==========================
+  // 카테고리
+  // ==========================
   const categories = [
     { id: 'ban' as const, icon: Ban, label: MENU_LABELS.CATEGORIES.ban },
     {
@@ -191,275 +192,163 @@ export function EditorHeader({
     const isDisabled = totalPages === 0;
     const isSelected = selectedCategory === category.id;
     const newSelection = isSelected ? null : category.id;
-
     if (isDisabled) {
-      console.log('🚫 [EditorHeader] Category 클릭 차단 (비활성화):', {
-        카테고리ID: category.id,
-        카테고리명: category.label,
-        차단사유: '총페이지가 0이므로 비활성화',
-        현재총페이지: totalPages,
-        시간: new Date().toLocaleTimeString(),
+      console.log('🚫 [EditorHeader] 카테고리 클릭 차단 (총 페이지 0)', {
+        category: category.id,
       });
-      return; // 비활성화 상태에서는 동작하지 않음
+      return;
     }
-
-    console.log('🔧 [EditorHeader] Category 클릭:', {
-      카테고리ID: category.id,
-      카테고리명: category.label,
-      이전선택: selectedCategory,
-      새로운선택: newSelection,
-      선택해제여부: isSelected,
-      활성화상태: !isDisabled,
-      현재총페이지: totalPages,
-      시간: new Date().toLocaleTimeString(),
-    });
-
     onCategorySelect?.(newSelection);
   };
 
-  const handleResetAllPages = () => {
-    setShowResetAllPagesDialog(true);
-  };
-
-  const handleConfirmResetAllPages = () => {
-    console.log('🔄 [EditorHeader] 전체 페이지 초기화 확인:', {
-      실행시간: new Date().toLocaleTimeString(),
-      기능: LOG_MESSAGES.RESET_SETTINGS.confirm,
-      상태: '실행 완료',
-    });
-    onResetAllPages?.();
-  };
-
-  const handleCancelResetAllPages = () => {
-    console.log('🔄 [EditorHeader] 전체 페이지 초기화 취소:', {
-      실행시간: new Date().toLocaleTimeString(),
-      기능: LOG_MESSAGES.RESET_SETTINGS.cancel,
-      상태: '취소 완료',
-    });
-  };
-
-  const handleResetCurrentPage = () => {
-    setShowResetCurrentPageDialog(true);
-  };
-
-  const handleConfirmResetCurrentPage = () => {
-    console.log('🔄 [EditorHeader] 현재 페이지 초기화 확인:', {
-      실행시간: new Date().toLocaleTimeString(),
-      기능: '현재 페이지 초기화',
-      상태: '실행 완료',
-    });
-    onResetCurrentPage?.();
-  };
-
-  const handleCancelResetCurrentPage = () => {
-    console.log('🔄 [EditorHeader] 현재 페이지 초기화 취소:', {
-      실행시간: new Date().toLocaleTimeString(),
-      기능: '현재 페이지 초기화 취소',
-      상태: '취소 완료',
-    });
-  };
-
-  const handleSaveAllPagesJSON = () => {
-    console.log('💾 [EditorHeader] 전체 페이지 JSON 파일 저장 클릭:', {
-      실행시간: new Date().toLocaleTimeString(),
-      기능: MENU_LABELS.DEV.saveAllPagesJSON,
-      상태: '저장 시작',
-    });
-    onSaveAllPagesJSON?.();
-  };
-
-  const handleSaveCurrentPageJSON = () => {
-    console.log('💾 [EditorHeader] 현재 페이지 JSON 파일 저장 클릭:', {
-      실행시간: new Date().toLocaleTimeString(),
-      기능: MENU_LABELS.DEV.saveCurrentPageJSON,
-      상태: '저장 시작',
-    });
-    onSaveCurrentPageJSON?.();
-  };
-
-  const handleImportPDF = () => {
-    setShowImportDialog(true);
-  };
-
-  const handleConfirmImport = async () => {
-    // 로딩 시작
-    setProgressInfo({
-      title: DIALOG_MESSAGES.IMPORT_PDF.PROGRESS.loading.title,
-      description: DIALOG_MESSAGES.IMPORT_PDF.PROGRESS.loading.description,
-      variant: 'default',
-      showLoading: true,
-    });
-    setShowProgressDialog(true);
-
-    console.log('📄 [EditorHeader] PDF 원본 불러오기 시작:', {
-      실행시간: new Date().toLocaleTimeString(),
-      기능: LOG_MESSAGES.IMPORT_PDF.start,
-      상태: '시작',
-    });
-
-    // 실제 로직 수행 시뮬레이션 (onImportPDF 호출)
-    try {
-      // 실제 작업 수행
-      await new Promise(resolve => setTimeout(resolve, 1500)); // 시뮬레이션용 딜레이
-      onImportPDF?.();
-
-      // 성공 메시지
-      setProgressInfo({
-        title: DIALOG_MESSAGES.IMPORT_PDF.PROGRESS.success.title,
-        description: DIALOG_MESSAGES.IMPORT_PDF.PROGRESS.success.description,
-        variant: 'success',
-        showLoading: false,
-      });
-
-      console.log('✅ [EditorHeader] PDF 원본 불러오기 완료:', {
-        실행시간: new Date().toLocaleTimeString(),
-        상태: LOG_MESSAGES.IMPORT_PDF.success,
-      });
-    } catch (error) {
-      // 실패 메시지
-      setProgressInfo({
-        title: DIALOG_MESSAGES.IMPORT_PDF.PROGRESS.error.title,
-        description: DIALOG_MESSAGES.IMPORT_PDF.PROGRESS.error.description,
-        variant: 'error',
-        showLoading: false,
-      });
-
-      console.error('❌ [EditorHeader] PDF 원본 불러오기 실패:', {
-        실행시간: new Date().toLocaleTimeString(),
-        상태: LOG_MESSAGES.IMPORT_PDF.error,
-        오류: error,
-      });
-    }
-  };
-
-  const handleCancelImport = () => {
-    console.log('📄 [EditorHeader] PDF 원본 불러오기 취소:', {
-      실행시간: new Date().toLocaleTimeString(),
-      상태: LOG_MESSAGES.IMPORT_PDF.cancel,
-    });
-  };
-
-  const handleSaveFormat = () => {
-    setShowSaveFormatDialog(true);
-  };
-
-  const handleConfirmSaveFormat = async () => {
-    // 로딩 시작
-    setProgressInfo({
-      title: DIALOG_MESSAGES.SAVE_FORMAT.PROGRESS.loading.title,
-      description: DIALOG_MESSAGES.SAVE_FORMAT.PROGRESS.loading.description,
-      variant: 'default',
-      showLoading: true,
-    });
-    setShowProgressDialog(true);
-
-    console.log('💾 [EditorHeader] PDF 원본 서식화 저장 시작:', {
-      실행시간: new Date().toLocaleTimeString(),
-      기능: LOG_MESSAGES.SAVE_FORMAT.start,
-      상태: '시작',
-    });
-
-    // 실제 로직 수행 시뮬레이션 (onFormatPDF 호출)
-    try {
-      // 실제 작업 수행
-      await new Promise(resolve => setTimeout(resolve, 1500)); // 시뮬레이션용 딜레이
-      onFormatPDF?.();
-
-      // 성공 메시지
-      setProgressInfo({
-        title: DIALOG_MESSAGES.SAVE_FORMAT.PROGRESS.success.title,
-        description: DIALOG_MESSAGES.SAVE_FORMAT.PROGRESS.success.description,
-        variant: 'success',
-        showLoading: false,
-      });
-
-      console.log('✅ [EditorHeader] PDF 원본 서식화 저장 완료:', {
-        실행시간: new Date().toLocaleTimeString(),
-        상태: LOG_MESSAGES.SAVE_FORMAT.success,
-      });
-    } catch (error) {
-      // 실패 메시지
-      setProgressInfo({
-        title: DIALOG_MESSAGES.SAVE_FORMAT.PROGRESS.error.title,
-        description: DIALOG_MESSAGES.SAVE_FORMAT.PROGRESS.error.description,
-        variant: 'error',
-        showLoading: false,
-      });
-
-      console.error('❌ [EditorHeader] PDF 원본 서식화 저장 실패:', {
-        실행시간: new Date().toLocaleTimeString(),
-        상태: LOG_MESSAGES.SAVE_FORMAT.error,
-        오류: error,
-      });
-    }
-  };
-
-  const handleCancelSaveFormat = () => {
-    console.log('💾 [EditorHeader] PDF 원본 서식화 저장 취소:', {
-      실행시간: new Date().toLocaleTimeString(),
-      상태: LOG_MESSAGES.SAVE_FORMAT.cancel,
-    });
-  };
+  const alignDisabled = totalPages === 0;
+  const actionDisabled = totalPages === 0;
 
   return (
-    <header className="editor-header h-[60px] border-b border-gray-300 flex items-center justify-between shadow-sm flex-shrink-0 overflow-hidden px-4 relative">
-      <div className="flex items-center space-x-4 flex-1">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-white hover:bg-white/20 p-2"
-            >
-              <Menu className="h-5 w-5" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            className="w-72 bg-white border border-gray-200 shadow-lg rounded-lg"
+    <header
+      className="
+        editor-header
+        flex flex-col gap-2
+        px-4 py-2
+        flex-shrink-0
+        overflow-hidden
+        border-b border-slate-700
+        bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900
+        text-white shadow-md
+      "
+    >
+      {/* ===== 1줄: 파일 / 상태 ===== */}
+      <div className="flex items-center justify-between gap-4">
+        {/* 파일 관련 그룹 */}
+        <div className="flex items-center space-x-2 bg-white/5 rounded-xl px-2 py-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-3 py-1 text-xs rounded-lg bg-sky-500/70 hover:bg-sky-400 text-white"
+            onClick={pickPdfFile}
+            title="PDF 파일 불러오기"
           >
-            <DropdownMenuItem
-              onClick={handleImportPDF}
-              className="cursor-pointer hover:bg-gray-50 px-4 py-3 rounded-md mx-1 my-1 transition-colors"
-            >
-              <span className="text-sm font-medium text-gray-800">
-                {MENU_LABELS.MAIN.importPDF}
-              </span>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={handleResetAllPages}
-              className="cursor-pointer hover:bg-gray-50 px-4 py-3 rounded-md mx-1 my-1 transition-colors"
-            >
-              <span className="text-sm font-medium text-gray-800">
-                {MENU_LABELS.MAIN.resetAllPages}
-              </span>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={handleResetCurrentPage}
-              className="cursor-pointer hover:bg-gray-50 px-4 py-3 rounded-md mx-1 my-1 transition-colors"
-            >
-              <span className="text-sm font-medium text-gray-800">
-                {MENU_LABELS.MAIN.resetCurrentPage}
-              </span>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={handleSaveFormat}
-              className="cursor-pointer hover:bg-gray-50 px-4 py-3 rounded-md mx-1 my-1 transition-colors"
-            >
-              <span className="text-sm font-medium text-gray-800">
-                {MENU_LABELS.MAIN.saveFormat}
-              </span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+            PDF 불러오기
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10"
+            onClick={handleSetDocKey}
+            title="문서 키 설정"
+          >
+            문서키: {docKey}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
+            onClick={pickJsonFile}
+            disabled={!hasPdfLoaded}
+            title={
+              hasPdfLoaded
+                ? 'JSON 템플릿 불러오기'
+                : '먼저 PDF를 불러와야 합니다'
+            }
+          >
+            JSON 불러오기
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
+            onClick={handleSaveTemplate}
+            disabled={!hasPdfLoaded}
+            title={
+              hasPdfLoaded
+                ? '현재 템플릿 JSON 저장'
+                : '먼저 PDF/템플릿을 불러와야 합니다'
+            }
+          >
+            JSON 저장
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
+            onClick={handleSaveTemplateAs}
+            disabled={!hasPdfLoaded}
+            title={
+              hasPdfLoaded
+                ? '현재 템플릿 JSON 다른 이름으로 저장'
+                : '먼저 PDF/템플릿을 불러와야 합니다'
+            }
+          >
+            JSON 다른이름 저장
+          </Button>
+        </div>
 
-        {/* Tool Categories */}
-        <div className="flex items-center space-x-1 ml-6">
+        {/* 상태 / 오버레이 */}
+        <div className="flex items-center space-x-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onTogglePersist}
+            className={`
+              p-2 rounded-lg transition-colors
+              border
+              ${
+                isPersistEnabled
+                  ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400'
+                  : 'bg-slate-700/60 hover:bg-slate-600 border-slate-500'
+              }
+            `}
+            title={
+              isPersistEnabled
+                ? MENU_LABELS.DEV.statePersistTooltipOn
+                : MENU_LABELS.DEV.statePersistTooltipOff
+            }
+          >
+            {isPersistEnabled ? (
+              <DatabaseZap className="h-4 w-4" />
+            ) : (
+              <Database className="h-4 w-4" />
+            )}
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onToggleOverlay}
+            className={`
+              px-3 py-1 text-xs rounded-lg
+              flex items-center
+              transition-colors
+              ${
+                isOverlayVisible
+                  ? 'bg-white/20 hover:bg-white/30'
+                  : 'bg-slate-700/60 hover:bg-slate-600'
+              }
+            `}
+            title={
+              isOverlayVisible
+                ? MENU_LABELS.OVERLAY.hide
+                : MENU_LABELS.OVERLAY.show
+            }
+          >
+            {isOverlayVisible ? (
+              <EyeOff className="h-4 w-4 mr-1" />
+            ) : (
+              <Eye className="h-4 w-4 mr-1" />
+            )}
+            {MENU_LABELS.OVERLAY.label}
+          </Button>
+        </div>
+      </div>
+
+      {/* ===== 2줄: 도구 / 정렬 등 ===== */}
+      <div className="flex items-center justify-between gap-4 flex-wrap">
+        {/* 카테고리 버튼 그룹 */}
+        <div className="flex items-center space-x-1 bg-white/5 rounded-xl px-2 py-1">
           {categories.map(category => {
             const IconComponent = category.icon;
             const isSelected = selectedCategory === category.id;
             const isDisabled = totalPages === 0;
-
             return (
               <Button
                 key={category.id}
@@ -467,13 +356,15 @@ export function EditorHeader({
                 size="sm"
                 onClick={() => handleCategoryClick(category)}
                 disabled={isDisabled}
-                className={`text-white p-2 transition-colors ${
-                  isDisabled
-                    ? 'opacity-30 cursor-not-allowed hover:bg-transparent'
-                    : isSelected
-                      ? 'bg-white/20 hover:bg-white/30'
-                      : 'hover:bg-white/20'
-                }`}
+                className={`
+                  p-2 rounded-lg transition-colors
+                  ${isDisabled ? 'opacity-30 cursor-not-allowed' : ''}
+                  ${
+                    isSelected
+                      ? 'bg-sky-500/80 hover:bg-sky-400'
+                      : 'hover:bg-white/15'
+                  }
+                `}
                 title={
                   isDisabled
                     ? `${category.label} (비활성화 - ${totalPages}페이지)`
@@ -485,225 +376,138 @@ export function EditorHeader({
             );
           })}
         </div>
-      </div>
 
-      {/* PDF 타이틀 - 헤더 정중앙 */}
-      <div className="absolute left-1/2 top-1/2 transform -translate-x-1/2 -translate-y-1/2">
-        <h1 className="text-white font-medium whitespace-nowrap">주기-3592</h1>
-      </div>
-
-      <div className="flex items-center space-x-2 flex-1 justify-end">
-        {/* 네트워크 연결 상태 표시 */}
-        <Button
-          variant="ghost"
-          size="sm"
-          className={`${networkStatusColor} transition-all duration-300 p-2 ${networkStatusBg} ${
-            !isNetworkAvailable ? 'animate-pulse' : ''
-          }`}
-          title={
-            isCheckingConnection
-              ? '네트워크 연결 확인 중...'
-              : isNetworkAvailable
-                ? `네트워크 연결됨 (${quality})`
-                : '네트워크 연결 끊김'
-          }
-          disabled={isCheckingConnection}
-        >
-          {isCheckingConnection ? (
-            <div className="h-4 w-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-          ) : (
-            <NetworkStatusIcon className="h-4 w-4" />
-          )}
-        </Button>
-
-        {/* ▼▼▼ 추가: v1 파일/템플릿 버튼들 */}
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={pickPdfFile}
-          className="text-white hover:bg-white/20 transition-colors px-3 py-1"
-          title="PDF 파일 불러오기"
-        >
-          PDF 불러오기
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={pickJsonFile}
-          className="text-white hover:bg-white/20 transition-colors px-3 py-1"
-          title="JSON 템플릿 불러오기"
-        >
-          JSON 불러오기
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onSaveTemplate}
-          className="text-white hover:bg-white/20 transition-colors px-3 py-1"
-          title="현재 템플릿 JSON 저장"
-        >
-          JSON 저장
-        </Button>
-
-        {/* 상태 저장 토글 버튼 */}
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onTogglePersist}
-          className={`text-white transition-colors p-2 ${
-            isPersistEnabled
-              ? 'bg-blue-500/30 hover:bg-blue-500/40 border border-blue-400'
-              : 'bg-gray-500/30 hover:bg-gray-500/40 border border-gray-400'
-          }`}
-          title={
-            isPersistEnabled
-              ? MENU_LABELS.DEV.statePersistTooltipOn
-              : MENU_LABELS.DEV.statePersistTooltipOff
-          }
-        >
-          {isPersistEnabled ? (
-            <DatabaseZap className="h-4 w-4" />
-          ) : (
-            <Database className="h-4 w-4" />
-          )}
-        </Button>
-
-        {/* 개발용 버튼 */}
-        {IS_DEV && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-white hover:bg-white/20 transition-colors p-2"
-                title="개발용 메뉴"
-              >
-                <Code2 className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              className="w-72 bg-white border border-gray-200 shadow-lg rounded-lg"
+        {/* 오른쪽: 정렬/간격/크기/초기화 그룹 */}
+        <div className="flex items-center gap-3 flex-wrap justify-end">
+          {/* 정렬 */}
+          <div className="flex items-center space-x-1 bg-white/5 rounded-xl px-2 py-1">
+            <span className="text-[11px] text-slate-200 mr-1">정렬:</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="px-2 py-1 text-[11px] hover:bg-white/15"
+              disabled={alignDisabled}
+              onClick={onAlignLeft}
             >
-              <DropdownMenuItem
-                onClick={handleSaveAllPagesJSON}
-                className="cursor-pointer hover:bg-gray-50 px-4 py-3 rounded-md mx-1 my-1 transition-colors"
-              >
-                <span className="text-sm font-medium text-gray-800">
-                  {MENU_LABELS.DEV.saveAllPagesJSON}
-                </span>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={handleSaveCurrentPageJSON}
-                className="cursor-pointer hover:bg-gray-50 px-4 py-3 rounded-md mx-1 my-1 transition-colors"
-              >
-                <span className="text-sm font-medium text-gray-800">
-                  {MENU_LABELS.DEV.saveCurrentPageJSON}
-                </span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+              좌
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="px-2 py-1 text-[11px] hover:bg-white/15"
+              disabled={alignDisabled}
+              onClick={onAlignHCenter}
+            >
+              가운데
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="px-2 py-1 text-[11px] hover:bg-white/15"
+              disabled={alignDisabled}
+              onClick={onAlignRight}
+            >
+              우
+            </Button>
+            <div className="w-px h-4 bg-white/20 mx-1" />
+            <Button
+              variant="ghost"
+              size="sm"
+              className="px-2 py-1 text-[11px] hover:bg-white/15"
+              disabled={alignDisabled}
+              onClick={onAlignTop}
+            >
+              상
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="px-2 py-1 text-[11px] hover:bg-white/15"
+              disabled={alignDisabled}
+              onClick={onAlignVCenter}
+            >
+              중앙
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="px-2 py-1 text-[11px] hover:bg-white/15"
+              disabled={alignDisabled}
+              onClick={onAlignBottom}
+            >
+              하
+            </Button>
+          </div>
 
-        {IS_DEV && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onTogglePageMode}
-            className={`text-white hover:bg-white/20 transition-colors px-3 py-1 ${
-              totalPages === 0
-                ? 'bg-red-500/30 border border-red-400'
-                : 'bg-green-500/30 border border-green-400'
-            }`}
-            title={`현재: ${totalPages}페이지 (클릭하여 ${totalPages === 0 ? '37페이지로' : '0페이지로'} 전환)`}
-          >
-            {totalPages === 0 ? '0P' : '37P'}
-          </Button>
-        )}
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onToggleOverlay}
-          className={`text-white hover:bg-white/20 transition-colors ${
-            isOverlayVisible ? 'bg-white/20' : ''
-          }`}
-          title={
-            isOverlayVisible
-              ? MENU_LABELS.OVERLAY.hide
-              : MENU_LABELS.OVERLAY.show
-          }
-        >
-          {isOverlayVisible ? (
-            <EyeOff className="h-4 w-4 mr-1" />
-          ) : (
-            <Eye className="h-4 w-4 mr-1" />
-          )}
-          {MENU_LABELS.OVERLAY.label}
-        </Button>
+          {/* 간격 */}
+          <div className="flex items-center space-x-1 bg-white/5 rounded-xl px-2 py-1">
+            <span className="text-[11px] text-slate-200 mr-1">간격:</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="px-2 py-1 text-[11px] hover:bg-white/15"
+              disabled={alignDisabled}
+              onClick={onDistributeHorizontally}
+            >
+              가로 간격
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="px-2 py-1 text-[11px] hover:bg-white/15"
+              disabled={alignDisabled}
+              onClick={onDistributeVertically}
+            >
+              세로 간격
+            </Button>
+          </div>
+
+          {/* 크기 */}
+          <div className="flex items-center space-x-1 bg-white/5 rounded-xl px-2 py-1">
+            <span className="text-[11px] text-slate-200 mr-1">크기:</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="px-2 py-1 text-[11px] hover:bg-white/15"
+              disabled={actionDisabled}
+              onClick={onResizePlus}
+            >
+              +
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="px-2 py-1 text-[11px] hover:bg-white/15"
+              disabled={actionDisabled}
+              onClick={onResizeMinus}
+            >
+              -
+            </Button>
+          </div>
+
+          {/* 초기화 */}
+          <div className="flex items-center space-x-1 bg-red-500/10 rounded-xl px-2 py-1 border border-red-400/60">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="px-2 py-1 text-[11px] hover:bg-red-500/40 text-red-100"
+              disabled={actionDisabled}
+              onClick={onClearPage}
+            >
+              현재 페이지 초기화
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="px-2 py-1 text-[11px] hover:bg-red-500/40 text-red-100"
+              disabled={actionDisabled}
+              onClick={onClearAll}
+            >
+              전체 초기화
+            </Button>
+          </div>
+        </div>
       </div>
-
-      {/* PDF 원본 불러오기 확인 다이얼로그 */}
-      <ConfirmDialog
-        open={showImportDialog}
-        onOpenChange={setShowImportDialog}
-        title={DIALOG_MESSAGES.IMPORT_PDF.CONFIRM.title}
-        description={DIALOG_MESSAGES.IMPORT_PDF.CONFIRM.description}
-        confirmText={DIALOG_MESSAGES.IMPORT_PDF.CONFIRM.confirmText}
-        cancelText={DIALOG_MESSAGES.IMPORT_PDF.CONFIRM.cancelText}
-        onConfirm={handleConfirmImport}
-        onCancel={handleCancelImport}
-        variant="default"
-      />
-
-      {/* PDF 원본 서식화 저장 확인 다이얼로그 */}
-      <ConfirmDialog
-        open={showSaveFormatDialog}
-        onOpenChange={setShowSaveFormatDialog}
-        title={DIALOG_MESSAGES.SAVE_FORMAT.CONFIRM.title}
-        description={DIALOG_MESSAGES.SAVE_FORMAT.CONFIRM.description}
-        confirmText={DIALOG_MESSAGES.SAVE_FORMAT.CONFIRM.confirmText}
-        cancelText={DIALOG_MESSAGES.SAVE_FORMAT.CONFIRM.cancelText}
-        onConfirm={handleConfirmSaveFormat}
-        onCancel={handleCancelSaveFormat}
-        variant="default"
-      />
-
-      {/* 전체 페이지 초기화 확인 다이얼로그 */}
-      <ConfirmDialog
-        open={showResetAllPagesDialog}
-        onOpenChange={setShowResetAllPagesDialog}
-        title={DIALOG_MESSAGES.RESET_SETTINGS.CONFIRM.title}
-        description={DIALOG_MESSAGES.RESET_SETTINGS.CONFIRM.description}
-        confirmText={DIALOG_MESSAGES.RESET_SETTINGS.CONFIRM.confirmText}
-        cancelText={DIALOG_MESSAGES.RESET_SETTINGS.CONFIRM.cancelText}
-        onConfirm={handleConfirmResetAllPages}
-        onCancel={handleCancelResetAllPages}
-        variant="destructive"
-      />
-
-      {/* 현재 페이지 초기화 확인 다이얼로그 */}
-      <ConfirmDialog
-        open={showResetCurrentPageDialog}
-        onOpenChange={setShowResetCurrentPageDialog}
-        title="현재 페이지 초기화"
-        description="현재 페이지의 모든 서식화 작성 내용이 삭제됩니다. 계속하시겠습니까?"
-        confirmText="초기화"
-        cancelText="취소"
-        onConfirm={handleConfirmResetCurrentPage}
-        onCancel={handleCancelResetCurrentPage}
-        variant="destructive"
-      />
-
-      {/* 진행 상태 다이얼로그 */}
-      <InfoDialog
-        open={showProgressDialog}
-        onOpenChange={setShowProgressDialog}
-        title={progressInfo.title}
-        description={progressInfo.description}
-        variant={progressInfo.variant}
-        showLoading={progressInfo.showLoading}
-        confirmText={DIALOG_MESSAGES.COMMON.confirm}
-      />
     </header>
   );
 }

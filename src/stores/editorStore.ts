@@ -101,7 +101,7 @@ export interface EditorState {
 const initialState = {
   selectedCategory: null as ToolCategory,
   selectedTool: null,
-  isOverlayVisible: false,
+  isOverlayVisible: true,
   currentPage: 1,
   totalPages: 37,
   currentFile: null,

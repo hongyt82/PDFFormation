@@ -1,75 +1,59 @@
 import React from 'react';
 import type { ToolCategory } from './EditorHeader.tsx';
+import type { OverlayType } from './PDFWorkspace';
 import { Button } from '../ui/button.tsx';
 import { MENU_LABELS } from '../../constants/mainmenu';
 
 interface ToolPaletteProps {
-  selectedCategory: ToolCategory;
+  selectedCategory?: ToolCategory | null;
+  selectedTool?: string | null;
   onToolSelect?: (tool: string) => void;
+  onAddOverlay?: (tool: OverlayType) => void;
   isOverlayVisible?: boolean;
 }
 
-const toolsByCategory = {
-  ban: [
-    { id: 'ban-circle', label: MENU_LABELS.TOOLS_BAN.banCircle },
-    { id: 'ban-square', label: MENU_LABELS.TOOLS_BAN.banSquare },
-    { id: 'ban-line', label: MENU_LABELS.TOOLS_BAN.banLine },
-    { id: 'ban-cross', label: MENU_LABELS.TOOLS_BAN.banCross },
-  ],
-  textbox: [
-    { id: 'text-input', label: MENU_LABELS.TOOLS_TEXTBOX.textInput },
-    { id: 'text-bold', label: MENU_LABELS.TOOLS_TEXTBOX.textBold },
-    { id: 'text-italic', label: MENU_LABELS.TOOLS_TEXTBOX.textItalic },
-    { id: 'text-underline', label: MENU_LABELS.TOOLS_TEXTBOX.textUnderline },
-    { id: 'text-align-left', label: MENU_LABELS.TOOLS_TEXTBOX.textAlignLeft },
-    {
-      id: 'text-align-center',
-      label: MENU_LABELS.TOOLS_TEXTBOX.textAlignCenter,
-    },
-    { id: 'text-align-right', label: MENU_LABELS.TOOLS_TEXTBOX.textAlignRight },
-    { id: 'text-edit', label: MENU_LABELS.TOOLS_TEXTBOX.textEdit },
-  ],
-  checkbox: [
-    { id: 'checkbox-empty', label: MENU_LABELS.TOOLS_CHECKBOX.checkboxEmpty },
-    {
-      id: 'checkbox-checked',
-      label: MENU_LABELS.TOOLS_CHECKBOX.checkboxChecked,
-    },
-    { id: 'checkbox-check', label: MENU_LABELS.TOOLS_CHECKBOX.checkboxCheck },
-    { id: 'checkbox-cross', label: MENU_LABELS.TOOLS_CHECKBOX.checkboxCross },
-  ],
-  calendar: [
-    { id: 'calendar-full', label: MENU_LABELS.TOOLS_CALENDAR.calendarFull },
-    { id: 'calendar-days', label: MENU_LABELS.TOOLS_CALENDAR.calendarDays },
-    { id: 'calendar-clock', label: MENU_LABELS.TOOLS_CALENDAR.calendarClock },
-    { id: 'calendar-range', label: MENU_LABELS.TOOLS_CALENDAR.calendarRange },
-  ],
-  signature: [
-    { id: 'signature-pen', label: MENU_LABELS.TOOLS_SIGNATURE.signaturePen },
-    { id: 'signature-text', label: MENU_LABELS.TOOLS_SIGNATURE.signatureText },
-    { id: 'signature-draw', label: MENU_LABELS.TOOLS_SIGNATURE.signatureDraw },
-    {
-      id: 'signature-stamp',
-      label: MENU_LABELS.TOOLS_SIGNATURE.signatureStamp,
-    },
-  ],
-  circle: [
-    { id: 'circle-outline', label: MENU_LABELS.TOOLS_CIRCLE.circleOutline },
-    { id: 'circle-filled', label: MENU_LABELS.TOOLS_CIRCLE.circleFilled },
-    { id: 'circle-dot', label: MENU_LABELS.TOOLS_CIRCLE.circleDot },
-    { id: 'circle-ring', label: MENU_LABELS.TOOLS_CIRCLE.circleRing },
-  ],
+// null 제거한 카테고리 타입 (Record 키에서는 null 사용 불가)
+type NonNullToolCategory = Exclude<ToolCategory, null>;
+
+// 카테고리 → 빠른 추가 버튼 정의 (현재는 v1 기준 5개만 사용)
+const QUICK_TOOL_BY_CATEGORY: Partial<
+  Record<NonNullToolCategory, { overlay: OverlayType; label: string }>
+> = {
+  ban: { overlay: 'circleslash', label: '써클앤슬래시' },
+  textbox: { overlay: 'textbox', label: '텍스트박스' },
+  checkbox: { overlay: 'checkbox', label: '체크박스' },
+  calendar: { overlay: 'calendar', label: '캘린더' },
+  signature: { overlay: 'signature', label: '서명' },
+  // circle 은 현재 사용하지 않음
 };
 
 const ToolPalette = React.memo(
   ({
     selectedCategory,
+    selectedTool,
     onToolSelect,
-    isOverlayVisible = false,
+    onAddOverlay,
+    isOverlayVisible = true,
   }: ToolPaletteProps) => {
+    // 카테고리가 선택되지 않았으면 팔레트 자체 노출 X
     if (!selectedCategory) return null;
 
-    const tools = toolsByCategory[selectedCategory] || [];
+    const config =
+      QUICK_TOOL_BY_CATEGORY[selectedCategory as NonNullToolCategory];
+
+    // 이 카테고리에 대한 퀵 버튼 정의가 없으면 렌더 X
+    if (!config) return null;
+
+    const disabled = !isOverlayVisible;
+
+    const handleClick = () => {
+      if (disabled) return;
+      onToolSelect?.(config.overlay);
+      onAddOverlay?.(config.overlay);
+      console.log('[ToolPalette] add overlay:', config.overlay);
+    };
+
+    const isActive = selectedTool === config.overlay;
 
     return (
       <div
@@ -77,47 +61,34 @@ const ToolPalette = React.memo(
         style={{ width: '200px', height: 'calc(100vh - 120px)' }}
       >
         <div className="p-3 h-full overflow-y-auto custom-scrollbar">
-          {/* 오버레이 상태 안내 */}
+          {/* 오버레이 모드 OFF 경고 (v2 스타일 유지) */}
           {!isOverlayVisible && (
-            <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg">
-              <div className="text-xs font-medium text-amber-800 mb-1">
+            <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
+              <div className="font-medium mb-1">
                 {MENU_LABELS.TOOLS_MESSAGES.overlayDisabledTitle}
               </div>
-              <div className="text-xs text-amber-700">
-                {MENU_LABELS.TOOLS_MESSAGES.overlayDisabledDescription}
-              </div>
+              <div>{MENU_LABELS.TOOLS_MESSAGES.overlayDisabledDescription}</div>
             </div>
           )}
 
-          <div className="space-y-2">
-            {tools.map(tool => {
-              const isDisabled = !isOverlayVisible;
-
-              return (
-                <Button
-                  key={tool.id}
-                  variant="outline"
-                  size="sm"
-                  onClick={() => !isDisabled && onToolSelect?.(tool.id)}
-                  disabled={isDisabled}
-                  className={`w-full flex items-center justify-start p-3 h-auto transition-all duration-200 rounded-lg shadow-sm ${
-                    isDisabled
-                      ? 'opacity-50 cursor-not-allowed bg-gray-50 border-gray-200'
-                      : 'hover:bg-blue-50 hover:border-blue-200 border-gray-200 hover:shadow-md'
-                  }`}
-                  title={
-                    isDisabled
-                      ? `${tool.label} ${MENU_LABELS.TOOLS_MESSAGES.overlayRequiredTooltip}`
-                      : tool.label
-                  }
-                >
-                  <span className="text-sm font-medium text-gray-800 truncate">
-                    {tool.label}
-                  </span>
-                </Button>
-              );
-            })}
-          </div>
+          {/* 카테고리별 버튼 1개 */}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            onClick={handleClick}
+            className={`w-full px-3 py-2 h-auto text-sm rounded-md border
+              ${
+                disabled
+                  ? 'bg-gray-50 border-gray-200 text-gray-400 cursor-not-allowed'
+                  : 'bg-white border-gray-300 text-gray-800 hover:bg-blue-50 hover:border-blue-300'
+              }
+              ${isActive ? 'bg-blue-500 text-white border-blue-500' : ''}
+            `}
+          >
+            {config.label}
+          </Button>
         </div>
       </div>
     );

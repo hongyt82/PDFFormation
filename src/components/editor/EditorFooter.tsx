@@ -14,7 +14,7 @@ interface EditorFooterProps {
 
 export function EditorFooter({
   currentPage = 1,
-  totalPages = 37,
+  totalPages = 0,
   onPrevPage,
   onNextPage,
   onPageChange,

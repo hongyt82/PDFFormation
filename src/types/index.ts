@@ -393,6 +393,7 @@ export type RequiredFields<T, K extends keyof T> = T & Required<Pick<T, K>>;
 export type DeepReadonly<T> = {
   readonly [P in keyof T]: T[P] extends object ? DeepReadonly<T[P]> : T[P];
 };
+
 // ============================================
 // v1 호환 뷰어/에디터 공용 JSON 스키마 (append-only)
 // ============================================
