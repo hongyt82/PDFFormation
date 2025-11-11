@@ -265,11 +265,12 @@ export function EditorPage() {
           >
             <PDFWorkspace
               ref={wsRef}
+              readonly={false}
               isOverlayVisible={isOverlayVisible}
               selectedCategory={selectedCategory ?? null}
               selectedTool={selectedTool ?? undefined}
               onPageInfoChange={handlePageInfoChange}
-              scale={pageScale} // ⭐ Rnd 에 넘길 scale
+              scale={pageScale}
             />
           </div>
         </div>
