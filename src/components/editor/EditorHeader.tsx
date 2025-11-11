@@ -1,14 +1,16 @@
+// src/components/editor/EditorHeader.tsx
 import {
   Ban,
   Calendar,
   CheckSquare,
-  Circle,
   Database,
   DatabaseZap,
   Eye,
   EyeOff,
   PenTool,
   Type,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { useState } from 'react';
 import { MENU_LABELS } from '../../constants/mainmenu';
@@ -23,7 +25,6 @@ export type ToolCategory =
   | 'checkbox'
   | 'calendar'
   | 'signature'
-  | 'circle'
   | null;
 
 interface EditorHeaderProps {
@@ -85,6 +86,9 @@ export function EditorHeader({
   // PDF 한 번이라도 불러와야 JSON 관련 버튼/기능 활성화
   const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
   const [docKey, setDocKey] = useState<string>('DOC-0001');
+
+  // 정렬/간격/크기 패널 접기/펼치기
+  const [showAdvanced, setShowAdvanced] = useState(true);
 
   // ==========================
   // 파일 선택 헬퍼
@@ -178,11 +182,6 @@ export function EditorHeader({
       icon: PenTool,
       label: MENU_LABELS.CATEGORIES.signature,
     },
-    {
-      id: 'circle' as const,
-      icon: Circle,
-      label: MENU_LABELS.CATEGORIES.circle,
-    },
   ];
 
   const handleCategoryClick = (category: {
@@ -192,12 +191,14 @@ export function EditorHeader({
     const isDisabled = totalPages === 0;
     const isSelected = selectedCategory === category.id;
     const newSelection = isSelected ? null : category.id;
+
     if (isDisabled) {
       console.log('🚫 [EditorHeader] 카테고리 클릭 차단 (총 페이지 0)', {
         category: category.id,
       });
       return;
     }
+
     onCategorySelect?.(newSelection);
   };
 
@@ -208,8 +209,8 @@ export function EditorHeader({
     <header
       className="
         editor-header
-        flex flex-col gap-2
-        px-4 py-2
+        flex flex-col gap-1
+        px-4 py-1
         flex-shrink-0
         overflow-hidden
         border-b border-slate-700
@@ -217,8 +218,8 @@ export function EditorHeader({
         text-white shadow-md
       "
     >
-      {/* ===== 1줄: 파일 / 상태 ===== */}
-      <div className="flex items-center justify-between gap-4">
+      {/* ===== 1줄: 파일 / 상태 / 고급도구 토글 ===== */}
+      <div className="flex items-center justify-between gap-3">
         {/* 파일 관련 그룹 */}
         <div className="flex items-center space-x-2 bg-white/5 rounded-xl px-2 py-1">
           <Button
@@ -283,7 +284,7 @@ export function EditorHeader({
           </Button>
         </div>
 
-        {/* 상태 / 오버레이 */}
+        {/* 상태 / 오버레이 / 고급도구 토글 */}
         <div className="flex items-center space-x-2">
           <Button
             variant="ghost"
@@ -338,11 +339,32 @@ export function EditorHeader({
             )}
             {MENU_LABELS.OVERLAY.label}
           </Button>
+
+          {/* 고급 도구 접기/펼치기 */}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setShowAdvanced(v => !v)}
+            className="px-2 py-1 text-xs rounded-lg bg-slate-800/70 hover:bg-slate-700 flex items-center"
+            title="정렬/간격/크기/초기화 도구 접기/펼치기"
+          >
+            {showAdvanced ? (
+              <>
+                고급 도구 접기
+                <ChevronUp className="h-3 w-3 ml-1" />
+              </>
+            ) : (
+              <>
+                고급 도구 펼치기
+                <ChevronDown className="h-3 w-3 ml-1" />
+              </>
+            )}
+          </Button>
         </div>
       </div>
 
-      {/* ===== 2줄: 도구 / 정렬 등 ===== */}
-      <div className="flex items-center justify-between gap-4 flex-wrap">
+      {/* ===== 2줄: 도구 / 정렬 등 (고급 도구) ===== */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         {/* 카테고리 버튼 그룹 */}
         <div className="flex items-center space-x-1 bg-white/5 rounded-xl px-2 py-1">
           {categories.map(category => {
@@ -377,136 +399,138 @@ export function EditorHeader({
           })}
         </div>
 
-        {/* 오른쪽: 정렬/간격/크기/초기화 그룹 */}
-        <div className="flex items-center gap-3 flex-wrap justify-end">
-          {/* 정렬 */}
-          <div className="flex items-center space-x-1 bg-white/5 rounded-xl px-2 py-1">
-            <span className="text-[11px] text-slate-200 mr-1">정렬:</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="px-2 py-1 text-[11px] hover:bg-white/15"
-              disabled={alignDisabled}
-              onClick={onAlignLeft}
-            >
-              좌
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="px-2 py-1 text-[11px] hover:bg-white/15"
-              disabled={alignDisabled}
-              onClick={onAlignHCenter}
-            >
-              가운데
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="px-2 py-1 text-[11px] hover:bg-white/15"
-              disabled={alignDisabled}
-              onClick={onAlignRight}
-            >
-              우
-            </Button>
-            <div className="w-px h-4 bg-white/20 mx-1" />
-            <Button
-              variant="ghost"
-              size="sm"
-              className="px-2 py-1 text-[11px] hover:bg-white/15"
-              disabled={alignDisabled}
-              onClick={onAlignTop}
-            >
-              상
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="px-2 py-1 text-[11px] hover:bg-white/15"
-              disabled={alignDisabled}
-              onClick={onAlignVCenter}
-            >
-              중앙
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="px-2 py-1 text-[11px] hover:bg-white/15"
-              disabled={alignDisabled}
-              onClick={onAlignBottom}
-            >
-              하
-            </Button>
-          </div>
+        {/* 오른쪽: 정렬/간격/크기/초기화 그룹 (접었다/펼쳤다) */}
+        {showAdvanced && (
+          <div className="flex items-center gap-2 flex-wrap justify-end">
+            {/* 정렬 */}
+            <div className="flex items-center space-x-1 bg-white/5 rounded-xl px-2 py-1">
+              <span className="text-[11px] text-slate-200 mr-1">정렬:</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-2 py-1 text-[11px] hover:bg-white/15"
+                disabled={alignDisabled}
+                onClick={onAlignLeft}
+              >
+                좌
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-2 py-1 text-[11px] hover:bg-white/15"
+                disabled={alignDisabled}
+                onClick={onAlignHCenter}
+              >
+                가운데
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-2 py-1 text-[11px] hover:bg-white/15"
+                disabled={alignDisabled}
+                onClick={onAlignRight}
+              >
+                우
+              </Button>
+              <div className="w-px h-4 bg-white/20 mx-1" />
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-2 py-1 text-[11px] hover:bg-white/15"
+                disabled={alignDisabled}
+                onClick={onAlignTop}
+              >
+                상
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-2 py-1 text-[11px] hover:bg-white/15"
+                disabled={alignDisabled}
+                onClick={onAlignVCenter}
+              >
+                중앙
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-2 py-1 text-[11px] hover:bg-white/15"
+                disabled={alignDisabled}
+                onClick={onAlignBottom}
+              >
+                하
+              </Button>
+            </div>
 
-          {/* 간격 */}
-          <div className="flex items-center space-x-1 bg-white/5 rounded-xl px-2 py-1">
-            <span className="text-[11px] text-slate-200 mr-1">간격:</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="px-2 py-1 text-[11px] hover:bg-white/15"
-              disabled={alignDisabled}
-              onClick={onDistributeHorizontally}
-            >
-              가로 간격
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="px-2 py-1 text-[11px] hover:bg-white/15"
-              disabled={alignDisabled}
-              onClick={onDistributeVertically}
-            >
-              세로 간격
-            </Button>
-          </div>
+            {/* 간격 */}
+            <div className="flex items-center space-x-1 bg-white/5 rounded-xl px-2 py-1">
+              <span className="text-[11px] text-slate-200 mr-1">간격:</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-2 py-1 text-[11px] hover:bg-white/15"
+                disabled={alignDisabled}
+                onClick={onDistributeHorizontally}
+              >
+                가로 간격
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-2 py-1 text-[11px] hover:bg-white/15"
+                disabled={alignDisabled}
+                onClick={onDistributeVertically}
+              >
+                세로 간격
+              </Button>
+            </div>
 
-          {/* 크기 */}
-          <div className="flex items-center space-x-1 bg-white/5 rounded-xl px-2 py-1">
-            <span className="text-[11px] text-slate-200 mr-1">크기:</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="px-2 py-1 text-[11px] hover:bg-white/15"
-              disabled={actionDisabled}
-              onClick={onResizePlus}
-            >
-              +
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="px-2 py-1 text-[11px] hover:bg-white/15"
-              disabled={actionDisabled}
-              onClick={onResizeMinus}
-            >
-              -
-            </Button>
-          </div>
+            {/* 크기 */}
+            <div className="flex items-center space-x-1 bg-white/5 rounded-xl px-2 py-1">
+              <span className="text-[11px] text-slate-200 mr-1">크기:</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-2 py-1 text-[11px] hover:bg-white/15"
+                disabled={actionDisabled}
+                onClick={onResizePlus}
+              >
+                +
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-2 py-1 text-[11px] hover:bg-white/15"
+                disabled={actionDisabled}
+                onClick={onResizeMinus}
+              >
+                -
+              </Button>
+            </div>
 
-          {/* 초기화 */}
-          <div className="flex items-center space-x-1 bg-red-500/10 rounded-xl px-2 py-1 border border-red-400/60">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="px-2 py-1 text-[11px] hover:bg-red-500/40 text-red-100"
-              disabled={actionDisabled}
-              onClick={onClearPage}
-            >
-              현재 페이지 초기화
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="px-2 py-1 text-[11px] hover:bg-red-500/40 text-red-100"
-              disabled={actionDisabled}
-              onClick={onClearAll}
-            >
-              전체 초기화
-            </Button>
+            {/* 초기화 */}
+            <div className="flex items-center space-x-1 bg-red-500/10 rounded-xl px-2 py-1 border border-red-400/60">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-2 py-1 text-[11px] hover:bg-red-500/40 text-red-100"
+                disabled={actionDisabled}
+                onClick={onClearPage}
+              >
+                현재 페이지 초기화
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-2 py-1 text-[11px] hover:bg-red-500/40 text-red-100"
+                disabled={actionDisabled}
+                onClick={onClearAll}
+              >
+                전체 초기화
+              </Button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </header>
   );

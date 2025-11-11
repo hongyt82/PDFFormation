@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { BaseLayout } from '../components/layout/BaseLayout';
 import { EditorHeader } from '../components/editor/EditorHeader';
 import type { ToolCategory } from '../components/editor/EditorHeader';
@@ -10,7 +10,13 @@ import {
   type OverlayType,
 } from '../components/editor/PDFWorkspace';
 import { useEditorStore } from '../stores/editorStore';
+import { PDF_BOUNDARY } from '../lib/boundaryUtils';
 import '../styles/editor.css';
+
+// V1 과 동일한 A4 비율 기준
+const DESIGN_RATIO = PDF_BOUNDARY.height / PDF_BOUNDARY.width; // 736/520
+const BASE_W = 720;
+const BASE_H = Math.round(BASE_W * DESIGN_RATIO);
 
 export function EditorPage() {
   const {
@@ -31,56 +37,85 @@ export function EditorPage() {
 
   const wsRef = useRef<PDFWorkspaceHandle | null>(null);
 
-  // PDFWorkspace가 알려주는 현재 페이지/총 페이지를 위한 로컬 상태
+  // Header / Footer / Center 높이 측정용
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const footerRef = useRef<HTMLDivElement | null>(null);
+  const centerRef = useRef<HTMLDivElement | null>(null);
+
+  // PDFWorkspace 외부 스케일
+  const [pageScale, setPageScale] = useState(1);
+
+  // PDFWorkspace가 알려주는 현재 페이지/총 페이지
   const [pageInfo, setPageInfo] = useState<{ current: number; total: number }>({
     current: 1,
     total: 0,
   });
 
-  // ===== 카테고리 선택 (v2 오버레이 자동 활성화 로직 포함) =====
+  // ===== 스케일 계산 (V1 방식) =====
+  const recalcScale = useCallback(() => {
+    const headerH = headerRef.current?.offsetHeight ?? 0;
+    const footerH = footerRef.current?.offsetHeight ?? 0;
+    const centerW = centerRef.current?.offsetWidth ?? window.innerWidth;
+
+    const verticalPadding = 24; // 위아래 여유 (py-3 * 2 = 24)
+    const horizontalPadding = 32; // 좌우 여유
+
+    const availableH = window.innerHeight - headerH - footerH - verticalPadding;
+    const availableW = centerW - horizontalPadding;
+
+    const sH = availableH / BASE_H;
+    const sW = availableW / BASE_W;
+
+    // 최소 0.1배 ~ 최대 1배 (V1 과 비슷하게)
+    const s = Math.min(1, Math.max(0.1, Math.min(sH, sW)));
+    setPageScale(s);
+  }, []);
+
+  useLayoutEffect(() => {
+    recalcScale();
+
+    const onResize = () => recalcScale();
+    window.addEventListener('resize', onResize);
+
+    const ro = new ResizeObserver(() => recalcScale());
+    if (headerRef.current) ro.observe(headerRef.current);
+    if (footerRef.current) ro.observe(footerRef.current);
+    if (centerRef.current) ro.observe(centerRef.current);
+
+    // 첫 프레임 한번 더
+    requestAnimationFrame(() => recalcScale());
+
+    return () => {
+      window.removeEventListener('resize', onResize);
+      ro.disconnect();
+    };
+  }, [recalcScale]);
+
+  // ===== 카테고리 선택 =====
   const handleCategorySelect = useCallback(
     (category: ToolCategory | null) => {
       const totalPages = pageInfo.total;
       const currentPage = pageInfo.current;
       const isDisabled = totalPages === 0;
 
-      // PDF가 아직 로드되지 않은 경우 카테고리 선택 막기
       if (isDisabled) {
-        console.log('🚫 [EditorPage] Category 선택 차단 (비활성화 상태):', {
-          시도한카테고리: category,
-          차단사유: '총페이지가 0이므로 카테고리 선택 불가',
-          현재상태: {
-            선택된카테고리: selectedCategory,
-            현재페이지: currentPage,
-            전체페이지: totalPages,
-          },
-          시간: new Date().toLocaleTimeString(),
+        console.log('🚫 [EditorPage] Category 선택 차단 (총 페이지 0)', {
+          category,
         });
         return;
       }
 
-      // 오버레이가 비활성화된 상태에서 카테고리 선택 시 자동 활성화
       if (category && !isOverlayVisible) {
-        console.log('🔄 [EditorPage] 오버레이 자동 활성화 (카테고리 선택):', {
-          선택한카테고리: category,
-          이전오버레이상태: isOverlayVisible,
-          자동활성화: true,
-          시간: new Date().toLocaleTimeString(),
-        });
         setIsOverlayVisible(true);
       }
 
-      console.log('📝 [EditorPage] Category 선택 상태 변경:', {
-        이전카테고리: selectedCategory,
-        새로운카테고리: category,
-        오버레이상태: isOverlayVisible,
-        변경시간: new Date().toLocaleTimeString(),
-        현재페이지: currentPage,
-        전체페이지: totalPages,
-        활성화상태: !isDisabled,
-      });
-
       setSelectedCategory(category);
+      console.log('📝 [EditorPage] Category 선택 변경', {
+        previous: selectedCategory,
+        next: category,
+        currentPage,
+        totalPages,
+      });
     },
     [
       pageInfo,
@@ -116,8 +151,7 @@ export function EditorPage() {
       totalPages: number;
     }) => {
       setPageInfo({ current: currentPage, total: totalPages });
-      setCurrentPage(currentPage); // store에도 현재 페이지만 동기화
-      // totalPages를 store에 저장하고 싶으면 useEditorStore에 setTotalPages 추가 후 여기서 호출
+      setCurrentPage(currentPage);
     },
     [setCurrentPage]
   );
@@ -126,47 +160,36 @@ export function EditorPage() {
   const handleAlignLeft = useCallback(() => {
     wsRef.current?.alignLeft();
   }, []);
-
   const handleAlignHCenter = useCallback(() => {
     wsRef.current?.alignHCenter();
   }, []);
-
   const handleAlignRight = useCallback(() => {
     wsRef.current?.alignRight();
   }, []);
-
   const handleAlignTop = useCallback(() => {
     wsRef.current?.alignTop();
   }, []);
-
   const handleAlignVCenter = useCallback(() => {
     wsRef.current?.alignVCenter();
   }, []);
-
   const handleAlignBottom = useCallback(() => {
     wsRef.current?.alignBottom();
   }, []);
-
   const handleDistributeHorizontally = useCallback(() => {
     wsRef.current?.distributeHorizontally();
   }, []);
-
   const handleDistributeVertically = useCallback(() => {
     wsRef.current?.distributeVertically();
   }, []);
-
   const handleResizePlus = useCallback(() => {
     wsRef.current?.resizeSelectedPlus();
   }, []);
-
   const handleResizeMinus = useCallback(() => {
     wsRef.current?.resizeSelectedMinus();
   }, []);
-
   const handleClearPage = useCallback(() => {
     wsRef.current?.clearPage();
   }, []);
-
   const handleClearAll = useCallback(() => {
     wsRef.current?.clearAll();
   }, []);
@@ -175,86 +198,97 @@ export function EditorPage() {
   const handlePrevPage = useCallback(() => {
     wsRef.current?.goPrevPage();
   }, []);
-
   const handleNextPage = useCallback(() => {
     wsRef.current?.goNextPage();
   }, []);
-
   const handlePageChange = useCallback((page: number) => {
     wsRef.current?.goToPage(page);
   }, []);
 
   return (
     <BaseLayout>
-      <EditorHeader
-        selectedCategory={selectedCategory}
-        onCategorySelect={handleCategorySelect}
-        isOverlayVisible={isOverlayVisible}
-        onToggleOverlay={handleToggleOverlay}
-        totalPages={pageInfo.total}
-        isPersistEnabled={isPersistEnabled}
-        onTogglePersist={handleTogglePersist}
-        // v1 로직에 맞게, PDFWorkspaceHandle 메서드와 매핑
-        onSaveTemplate={() => wsRef.current?.downloadJson()}
-        onSaveTemplateAs={() => wsRef.current?.downloadJsonAs()}
-        onLoadTemplate={file => {
-          wsRef.current?.restoreFromJson(file);
-          // JSON 불러왔는데 오버레이 꺼져 있으면 자동으로 켜기
-          if (!isOverlayVisible) {
-            setIsOverlayVisible(true);
-          }
-        }}
-        onImportPdf={file => {
-          console.log('📄 [EditorPage] importPdf from header', file.name);
-          wsRef.current?.loadPdfFile(file);
-        }}
-        // 정렬 / 간격 / 크기 / 초기화 버튼 연결
-        onAlignLeft={handleAlignLeft}
-        onAlignHCenter={handleAlignHCenter}
-        onAlignRight={handleAlignRight}
-        onAlignTop={handleAlignTop}
-        onAlignVCenter={handleAlignVCenter}
-        onAlignBottom={handleAlignBottom}
-        onDistributeHorizontally={handleDistributeHorizontally}
-        onDistributeVertically={handleDistributeVertically}
-        onResizePlus={handleResizePlus}
-        onResizeMinus={handleResizeMinus}
-        onClearPage={handleClearPage}
-        onClearAll={handleClearAll}
-      />
+      {/* 헤더 높이 측정용 wrapper */}
+      <div ref={headerRef}>
+        <EditorHeader
+          selectedCategory={selectedCategory}
+          onCategorySelect={handleCategorySelect}
+          isOverlayVisible={isOverlayVisible}
+          onToggleOverlay={handleToggleOverlay}
+          totalPages={pageInfo.total}
+          isPersistEnabled={isPersistEnabled}
+          onTogglePersist={handleTogglePersist}
+          onSaveTemplate={() => wsRef.current?.downloadJson()}
+          onSaveTemplateAs={() => wsRef.current?.downloadJsonAs()}
+          onLoadTemplate={file => {
+            wsRef.current?.restoreFromJson(file);
+            if (!isOverlayVisible) {
+              setIsOverlayVisible(true);
+            }
+          }}
+          onImportPdf={file => {
+            console.log('📄 [EditorPage] importPdf from header', file.name);
+            wsRef.current?.loadPdfFile(file);
+          }}
+          onAlignLeft={handleAlignLeft}
+          onAlignHCenter={handleAlignHCenter}
+          onAlignRight={handleAlignRight}
+          onAlignTop={handleAlignTop}
+          onAlignVCenter={handleAlignVCenter}
+          onAlignBottom={handleAlignBottom}
+          onDistributeHorizontally={handleDistributeHorizontally}
+          onDistributeVertically={handleDistributeVertically}
+          onResizePlus={handleResizePlus}
+          onResizeMinus={handleResizeMinus}
+          onClearPage={handleClearPage}
+          onClearAll={handleClearAll}
+        />
+      </div>
 
-      <div
-        className="flex overflow-hidden"
-        style={{ height: 'calc(100vh - 120px)' }}
-      >
+      {/* 가운데 영역 (툴팔레트 + PDFWorkspace, 세로 스크롤 제거) */}
+      <div ref={centerRef} className="flex flex-1 overflow-hidden bg-slate-100">
         <ToolPalette
           selectedCategory={selectedCategory}
-          selectedTool={selectedTool ?? null}
           onToolSelect={handleToolSelect}
           onAddOverlay={(tool: OverlayType) => wsRef.current?.addOverlay(tool)}
           isOverlayVisible={isOverlayVisible}
         />
 
-        <PDFWorkspace
-          ref={wsRef}
-          isOverlayVisible={isOverlayVisible}
-          selectedCategory={selectedCategory ?? null}
-          selectedTool={selectedTool ?? undefined}
-          onPageInfoChange={handlePageInfoChange}
-        />
+        {/* V1 처럼 scale 적용, 세로 스크롤 X */}
+        <div className="flex flex-1 justify-center items-start overflow-hidden py-3">
+          <div
+            style={{
+              width: BASE_W,
+              height: BASE_H,
+              transform: `scale(${pageScale})`,
+              transformOrigin: 'top center',
+            }}
+          >
+            <PDFWorkspace
+              ref={wsRef}
+              isOverlayVisible={isOverlayVisible}
+              selectedCategory={selectedCategory ?? null}
+              selectedTool={selectedTool ?? undefined}
+              onPageInfoChange={handlePageInfoChange}
+              scale={pageScale} // ⭐ Rnd 에 넘길 scale
+            />
+          </div>
+        </div>
       </div>
 
-      <EditorFooter
-        currentFile={currentFile}
-        wordCount={wordCount}
-        pageCount={pageCount}
-        isModified={isModified}
-        currentPage={pageInfo.current}
-        totalPages={pageInfo.total}
-        onPrevPage={handlePrevPage}
-        onNextPage={handleNextPage}
-        onPageChange={handlePageChange}
-      />
+      {/* Footer 높이 측정용 wrapper */}
+      <div ref={footerRef}>
+        <EditorFooter
+          currentFile={currentFile}
+          wordCount={wordCount}
+          pageCount={pageCount}
+          isModified={isModified}
+          currentPage={pageInfo.current}
+          totalPages={pageInfo.total}
+          onPrevPage={handlePrevPage}
+          onNextPage={handleNextPage}
+          onPageChange={handlePageChange}
+        />
+      </div>
     </BaseLayout>
   );
 }

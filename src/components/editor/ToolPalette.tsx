@@ -6,8 +6,8 @@ import { MENU_LABELS } from '../../constants/mainmenu';
 
 interface ToolPaletteProps {
   selectedCategory?: ToolCategory | null;
-  selectedTool?: string | null;
-  onToolSelect?: (tool: string) => void;
+  selectedTool?: string | null; // 🔹 이제 "툴 id" 기준으로 씀
+  onToolSelect?: (tool: string) => void; //   (예: 'calendar_default', 'calendar_datetime')
   onAddOverlay?: (tool: OverlayType) => void;
   isOverlayVisible?: boolean;
 }
@@ -15,15 +15,29 @@ interface ToolPaletteProps {
 // null 제거한 카테고리 타입 (Record 키에서는 null 사용 불가)
 type NonNullToolCategory = Exclude<ToolCategory, null>;
 
-// 카테고리 → 빠른 추가 버튼 정의 (현재는 v1 기준 5개만 사용)
+// 🔹 툴 정보 타입
+type ToolConfig = {
+  id: string; // 이걸 selectedTool 에 저장해서 active 표시용으로 사용
+  overlay: OverlayType;
+  label: string;
+};
+
+// 🔹 카테고리 → 퀵 추가 버튼들
+//    이제 배열로 바꿔서 한 카테고리에 여러 버튼 가능
 const QUICK_TOOL_BY_CATEGORY: Partial<
-  Record<NonNullToolCategory, { overlay: OverlayType; label: string }>
+  Record<NonNullToolCategory, ToolConfig[]>
 > = {
-  ban: { overlay: 'circleslash', label: '써클앤슬래시' },
-  textbox: { overlay: 'textbox', label: '텍스트박스' },
-  checkbox: { overlay: 'checkbox', label: '체크박스' },
-  calendar: { overlay: 'calendar', label: '캘린더' },
-  signature: { overlay: 'signature', label: '서명' },
+  ban: [{ id: 'ban_default', overlay: 'circleslash', label: '써클앤슬래시' }],
+  textbox: [{ id: 'textbox_default', overlay: 'textbox', label: '텍스트박스' }],
+  checkbox: [
+    { id: 'checkbox_default', overlay: 'checkbox', label: '체크박스' },
+  ],
+  calendar: [
+    { id: 'calendar_default', overlay: 'calendar', label: '캘린더' },
+    // 🔹 여기 추가: 같은 overlayType('calendar')를 쓰는 두 번째 버튼
+    { id: 'calendar_datetime', overlay: 'calendar', label: '날짜시간' },
+  ],
+  signature: [{ id: 'signature_default', overlay: 'signature', label: '서명' }],
   // circle 은 현재 사용하지 않음
 };
 
@@ -38,22 +52,13 @@ const ToolPalette = React.memo(
     // 카테고리가 선택되지 않았으면 팔레트 자체 노출 X
     if (!selectedCategory) return null;
 
-    const config =
+    const configs =
       QUICK_TOOL_BY_CATEGORY[selectedCategory as NonNullToolCategory];
 
     // 이 카테고리에 대한 퀵 버튼 정의가 없으면 렌더 X
-    if (!config) return null;
+    if (!configs || configs.length === 0) return null;
 
     const disabled = !isOverlayVisible;
-
-    const handleClick = () => {
-      if (disabled) return;
-      onToolSelect?.(config.overlay);
-      onAddOverlay?.(config.overlay);
-      console.log('[ToolPalette] add overlay:', config.overlay);
-    };
-
-    const isActive = selectedTool === config.overlay;
 
     return (
       <div
@@ -71,24 +76,46 @@ const ToolPalette = React.memo(
             </div>
           )}
 
-          {/* 카테고리별 버튼 1개 */}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={disabled}
-            onClick={handleClick}
-            className={`w-full px-3 py-2 h-auto text-sm rounded-md border
-              ${
-                disabled
-                  ? 'bg-gray-50 border-gray-200 text-gray-400 cursor-not-allowed'
-                  : 'bg-white border-gray-300 text-gray-800 hover:bg-blue-50 hover:border-blue-300'
-              }
-              ${isActive ? 'bg-blue-500 text-white border-blue-500' : ''}
-            `}
-          >
-            {config.label}
-          </Button>
+          {/* 카테고리별 버튼 여러 개 */}
+          <div className="flex flex-col gap-2">
+            {configs.map(config => {
+              const isActive = selectedTool === config.id;
+
+              const handleClick = () => {
+                if (disabled) return;
+                // 선택된 툴 id 저장 (스타일용)
+                onToolSelect?.(config.id);
+                // 실제 오버레이 타입은 여기서 전달
+                onAddOverlay?.(config.overlay);
+                console.log(
+                  '[ToolPalette] add overlay:',
+                  config.overlay,
+                  config.id
+                );
+              };
+
+              return (
+                <Button
+                  key={config.id}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={handleClick}
+                  className={`w-full px-3 py-2 h-auto text-sm rounded-md border
+                    ${
+                      disabled
+                        ? 'bg-gray-50 border-gray-200 text-gray-400 cursor-not-allowed'
+                        : 'bg-white border-gray-300 text-gray-800 hover:bg-blue-50 hover:border-blue-300'
+                    }
+                    ${isActive ? 'bg-blue-500 text-white border-blue-500' : ''}
+                  `}
+                >
+                  {config.label}
+                </Button>
+              );
+            })}
+          </div>
         </div>
       </div>
     );

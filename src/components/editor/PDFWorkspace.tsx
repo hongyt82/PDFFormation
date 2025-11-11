@@ -11,6 +11,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/types/src/pdf';
 import { Rnd } from 'react-rnd';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import { saveAs } from 'file-saver';
+import { PDF_BOUNDARY } from '../../lib/boundaryUtils';
 
 // ===== Types =====
 export type OverlayType =
@@ -34,9 +35,11 @@ export interface OverlayItem {
 
 type RenderTaskType = { promise: Promise<unknown>; cancel: () => void };
 
-// 논리상의 기본 페이지 크기 (디자인 기준)
+// 🔹 디자인 기준 사이즈 (V1 과 동일 컨셉)
+//   - 기본 세로 기준 720 x 1020
+const DESIGN_RATIO = PDF_BOUNDARY.height / PDF_BOUNDARY.width;
 const FIXED_W = 720;
-const FIXED_H = 1020;
+const FIXED_H = Math.round(FIXED_W * DESIGN_RATIO); // ≒ 1020
 
 const isSquareType = (t: OverlayType) =>
   t === 'checkbox' || t === 'circleslash';
@@ -45,8 +48,8 @@ const isSquareType = (t: OverlayType) =>
 function getPageFit(
   viewportW: number,
   viewportH: number,
-  BW = FIXED_W,
-  BH = FIXED_H
+  BW: number = FIXED_W,
+  BH: number = FIXED_H
 ) {
   const s = Math.min(BW / viewportW, BH / viewportH);
   const drawW = viewportW * s;
@@ -56,10 +59,6 @@ function getPageFit(
   return { s, drawW, drawH, offsetX, offsetY };
 }
 
-// 가로/세로에 맞는 기본 페이지 박스 크기 헬퍼 (논리 크기)
-const BOX_FOR = (isLandscape: boolean) =>
-  isLandscape ? { w: FIXED_H, h: FIXED_W } : { w: FIXED_W, h: FIXED_H };
-
 export interface PDFWorkspaceProps {
   onPageInfoChange?: (info: {
     currentPage: number;
@@ -68,6 +67,8 @@ export interface PDFWorkspaceProps {
   isOverlayVisible?: boolean;
   selectedCategory?: string | null;
   selectedTool?: string;
+  // ⭐ EditorPage 에서 넘겨주는 외부 스케일
+  scale?: number;
 }
 
 export interface PDFWorkspaceHandle {
@@ -103,7 +104,14 @@ export interface PDFWorkspaceHandle {
 }
 
 export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
-  ({ onPageInfoChange, isOverlayVisible = true }, ref) => {
+  (
+    {
+      onPageInfoChange,
+      isOverlayVisible = true,
+      scale = 1, // ⭐ 기본 1
+    },
+    ref
+  ) => {
     // PDF state
     const [file, setFile] = useState<File | null>(null);
     const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
@@ -112,19 +120,13 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const renderTaskRef = useRef<RenderTaskType | null>(null);
 
-    // 🔹 작업 영역(에디터 가운데 영역) DOM
-    const outerRef = useRef<HTMLDivElement | null>(null);
+    // 현재 페이지 프레임 (세로/가로에 따라 720x1020 또는 1020x720)
+    const [pageBox, setPageBox] = useState<{ w: number; h: number }>({
+      w: FIXED_W,
+      h: FIXED_H,
+    });
 
-    // 페이지 박스(논리 크기, 가로/세로 전환용)
-    const [pageBox, setPageBox] = useState({ w: FIXED_W, h: FIXED_H });
-    const [pageBoxByPage, setPageBoxByPage] = useState<
-      Record<number, { w: number; h: number }>
-    >({});
-
-    // 🔹 화면에 맞추기 위한 스케일 (transform: scale)
-    const [pageScale, setPageScale] = useState(1);
-
-    // Aspect-Fit 결과 — 페이지 내부에 실제 그리는 영역
+    // Aspect-Fit 결과 — pageBox 기준
     const [fit, setFit] = useState({
       drawW: FIXED_W,
       drawH: FIXED_H,
@@ -170,40 +172,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
     const clipboardRef = useRef<OverlayItem[] | null>(null);
 
-    // ========================
-    // 화면 크기에 맞게 pageScale 계산 (스크롤 없이 맞추기)
-    // ========================
-    const recalcScale = () => {
-      if (!outerRef.current) return;
-      const rect = outerRef.current.getBoundingClientRect();
-
-      // 안쪽 여백 조금 빼주기
-      const margin = 32;
-      const availW = Math.max(200, rect.width - margin);
-      const availH = Math.max(200, rect.height - margin);
-
-      // 현재 페이지 논리 크기 기준으로 스케일 계산
-      const sW = availW / pageBox.w;
-      const sH = availH / pageBox.h;
-      const s = Math.min(sW, sH);
-
-      // 너무 작거나 너무 크지 않게 클램프 (0.1 ~ 1)
-      const clamped = Math.min(1, Math.max(0.1, s || 1));
-      setPageScale(clamped);
-    };
-
-    // pageBox 바뀔 때마다 재계산
-    useEffect(() => {
-      recalcScale();
-    }, [pageBox.w, pageBox.h]);
-
-    // 창 리사이즈 시 재계산
-    useEffect(() => {
-      const onResize = () => recalcScale();
-      window.addEventListener('resize', onResize);
-      return () => window.removeEventListener('resize', onResize);
-    }, [pageBox.w, pageBox.h]);
-
     // worker 설정
     useEffect(() => {
       (pdfjsLib as any).GlobalWorkerOptions.workerSrc = workerSrc;
@@ -241,7 +209,8 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
         try {
           await tryLoad(true);
-        } catch {
+        } catch (e) {
+          console.warn('[PDFWorkspace] load with CMap failed, retry', e);
           await tryLoad(false);
         }
       };
@@ -249,36 +218,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       reader.readAsArrayBuffer(file);
     }, [file]);
 
-    // 페이지 방향 미리 스캔 → 페이지별 논리 박스 크기 저장
-    useEffect(() => {
-      if (!pdfDoc || numPages <= 0) return;
-
-      let cancelled = false;
-      (async () => {
-        const map: Record<number, { w: number; h: number }> = {};
-        for (let p = 1; p <= numPages; p++) {
-          try {
-            const page = await pdfDoc.getPage(p);
-            const vp = page.getViewport({ scale: 1 });
-            const isLandscape = vp.width > vp.height;
-            map[p] = BOX_FOR(isLandscape);
-          } catch {
-            map[p] = { w: FIXED_W, h: FIXED_H };
-          }
-        }
-        if (!cancelled) {
-          setPageBoxByPage(map);
-          const cur = map[currentPage];
-          if (cur) setPageBox(cur);
-        }
-      })();
-
-      return () => {
-        cancelled = true;
-      };
-    }, [pdfDoc, numPages, currentPage]);
-
-    // 현재 페이지 렌더링 (Aspect-Fit + DPR, 논리 박스 기준)
+    // 현재 페이지 렌더링 (Aspect-Fit + DPR, 가로/세로 대응)
     useEffect(() => {
       if (!pdfDoc) return;
 
@@ -286,8 +226,8 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         if (renderTaskRef.current) {
           try {
             renderTaskRef.current.cancel();
-          } catch {
-            // ignore
+          } catch (e) {
+            console.warn('[PDFWorkspace] cancel renderTask failed', e);
           }
           renderTaskRef.current = null;
         }
@@ -301,15 +241,13 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
         const viewport = page.getViewport({ scale: 1 });
 
-        // 방향에 따른 논리 박스 크기 (이미 pageBoxByPage에 들어있지만 한번 더 보정)
+        // 🔥 여기서 V1처럼 가로/세로에 따라 프레임 크기 변경
         const isLandscape = viewport.width > viewport.height;
-        const BW = isLandscape ? FIXED_H : FIXED_W;
-        const BH = isLandscape ? FIXED_W : FIXED_H;
+        const BW = isLandscape ? FIXED_H : FIXED_W; // 가로면 1020
+        const BH = isLandscape ? FIXED_W : FIXED_H; // 세로면 1020
 
         setPageBox({ w: BW, h: BH });
-        setPageBoxByPage(prev => ({ ...prev, [pageNum]: { w: BW, h: BH } }));
 
-        // 논리 박스(BW,BH) 안에 페이지 맞추기
         const { s, drawW, drawH, offsetX, offsetY } = getPageFit(
           viewport.width,
           viewport.height,
@@ -332,8 +270,8 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         renderTaskRef.current = task as RenderTaskType;
         try {
           await task.promise;
-        } catch {
-          // ignore
+        } catch (e) {
+          console.warn('[PDFWorkspace] render task error (ignored)', e);
         } finally {
           renderTaskRef.current = null;
         }
@@ -345,8 +283,8 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         if (renderTaskRef.current) {
           try {
             renderTaskRef.current.cancel();
-          } catch {
-            // ignore
+          } catch (e) {
+            console.warn('[PDFWorkspace] cancel on cleanup failed', e);
           }
           renderTaskRef.current = null;
         }
@@ -378,7 +316,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       return `${docKey}${p}${c}`.slice(0, 12);
     };
 
-    // pct↔px (inner layer 기준)
+    // pct↔px (inner layer 기준 = fit.drawW / fit.drawH)
     const toPx = (ov: OverlayItem) => {
       const w = ov.wPct * fit.drawW;
       const h = ov.hPct * fit.drawH;
@@ -499,20 +437,19 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       };
       for (let p = 1; p <= numPages; p++) {
         const items = overlays.filter(o => o.page === p);
-        const PB = pageBoxByPage[p] || { w: FIXED_W, h: FIXED_H };
         out.pages.push({
           page: p,
           pdfPageNo: p,
-          width: PB.w,
-          height: PB.h,
+          width: FIXED_W,
+          height: FIXED_H,
           isChange: items.length > 0 ? 'Y' : 'N',
           components: items.map(o => ({
             id: o.id,
             type: o.type,
-            x: Math.round(o.xPct * PB.w),
-            y: Math.round(o.yPct * PB.h),
-            width: Math.round(o.wPct * PB.w),
-            height: Math.round(o.hPct * PB.h),
+            x: Math.round(o.xPct * FIXED_W),
+            y: Math.round(o.yPct * FIXED_H),
+            width: Math.round(o.wPct * FIXED_W),
+            height: Math.round(o.hPct * FIXED_H),
             xPct: o.xPct,
             yPct: o.yPct,
             wPct: o.wPct,
@@ -563,13 +500,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           return;
         }
         const restored: OverlayItem[] = [];
-        const pbp: Record<number, { w: number; h: number }> = {};
         obj.pages.forEach((pg: any) => {
           const W: number = pg.width || FIXED_W;
           const H: number = pg.height || FIXED_H;
-          if (typeof pg.page === 'number' && pg.page >= 1) {
-            pbp[pg.page] = { w: W, h: H };
-          }
           (pg.components || []).forEach((c: any) => {
             const xPct = typeof c.xPct === 'number' ? c.xPct : c.x / W;
             const yPct = typeof c.yPct === 'number' ? c.yPct : c.y / H;
@@ -591,20 +524,19 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         setOverlays(restored);
         setCurrentPage(1);
         setSelected([]);
-        setPageBoxByPage(pbp);
-        if (pbp[1]) setPageBox(pbp[1]);
       } catch (err) {
         console.error(err);
         alert('JSON 로드 중 오류가 발생했습니다.');
       }
     };
 
-    // marquee (inner layer 기준)
+    // marquee (inner layer 기준) — ⭐ scale 보정
     const onInnerMouseDown: React.MouseEventHandler<HTMLDivElement> = e => {
       if (!innerRef.current) return;
       const r = innerRef.current.getBoundingClientRect();
-      const x = e.clientX - r.left;
-      const y = e.clientY - r.top;
+      const s = scale || 1;
+      const x = (e.clientX - r.left) / s;
+      const y = (e.clientY - r.top) / s;
       marqueeStartRef.current = { x, y };
       setMarquee({ x, y, w: 0, h: 0 });
       setIsMarquee(true);
@@ -614,8 +546,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     const onInnerMouseMove: React.MouseEventHandler<HTMLDivElement> = e => {
       if (!isMarquee || !marqueeStartRef.current || !innerRef.current) return;
       const r = innerRef.current.getBoundingClientRect();
-      const x = e.clientX - r.left;
-      const y = e.clientY - r.top;
+      const s = scale || 1;
+      const x = (e.clientX - r.left) / s;
+      const y = (e.clientY - r.top) / s;
       const x0 = Math.min(marqueeStartRef.current.x, x);
       const y0 = Math.min(marqueeStartRef.current.y, y);
       const w = Math.abs(x - marqueeStartRef.current.x);
@@ -1094,10 +1027,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
     // ===== 렌더 =====
     return (
-      <div
-        ref={outerRef}
-        className="w-full h-full flex justify-center items-start overflow-hidden py-4"
-      >
+      <div className="w-full flex items-center justify-center">
         {pdfDoc ? (
           <div
             style={{
@@ -1108,8 +1038,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               boxShadow: '0 4px 12px rgba(0,0,0,0.18)',
               borderRadius: 8,
               border: '1px solid rgba(148,163,184,0.6)',
-              transform: `scale(${pageScale})`,
-              transformOrigin: 'top center',
             }}
           >
             <canvas
@@ -1148,7 +1076,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                         size={{ width: r.w, height: r.h }}
                         position={{ x: r.x, y: r.y }}
                         bounds="parent"
-                        scale={pageScale}
+                        scale={scale} // ⭐ 외부 스케일 적용
                         lockAspectRatio={isSquareType(ov.type) ? 1 : undefined}
                         minWidth={isSquareType(ov.type) ? 20 : 16}
                         minHeight={
@@ -1225,8 +1153,8 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             </div>
           </div>
         ) : (
-          <div className="mt-16 text-sm text-slate-300">
-            상단에서 PDF를 먼저 불러와 주세요.
+          <div className="mt-40 text-sm text-slate-400">
+            상단의 <b>PDF 불러오기</b> 버튼으로 파일을 선택해 주세요.
           </div>
         )}
       </div>

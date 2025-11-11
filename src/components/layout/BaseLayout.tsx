@@ -1,16 +1,20 @@
+// src/components/layout/BaseLayout.tsx
+import React from 'react';
+
 interface BaseLayoutProps {
   children: React.ReactNode;
 }
 
 export function BaseLayout({ children }: BaseLayoutProps) {
   return (
+    // ✅ 다시 고정(fullscreen) + 밝은 배경으로 원복
     <div className="h-screen bg-gray-50 flex flex-col overflow-hidden fixed inset-0">
       {children}
     </div>
   );
 }
 
-// 공통 메인 컨테이너
+// 아래 두 개는 손대지 말고 그대로 두면 됨
 interface MainContainerProps {
   children: React.ReactNode;
 }
@@ -27,7 +31,6 @@ export function MainContainer({ children }: MainContainerProps) {
   );
 }
 
-// 공통 PDF 컨테이너 (A4 비율 고정)
 interface PDFContainerProps {
   children: React.ReactNode;
 }
