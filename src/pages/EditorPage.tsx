@@ -241,6 +241,10 @@ export function EditorPage() {
           onResizeMinus={handleResizeMinus}
           onClearPage={handleClearPage}
           onClearAll={handleClearAll}
+          onAdjustByAnchor={async () => {
+            if (!wsRef.current) return;
+            await wsRef.current.adjustByAnchor();
+          }}
         />
       </div>
 

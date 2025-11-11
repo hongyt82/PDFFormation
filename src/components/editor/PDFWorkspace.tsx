@@ -32,9 +32,26 @@ export interface OverlayItem {
   hPct: number;
   page: number; // 1-based (논리 페이지 번호)
   value?: string;
+
+  // 🔹 앵커 정보 (옵션) — 자동/재조정용
+  anchor?: {
+    text: string; // 기준 텍스트, 예: "성명:"
+    pageHint?: number; // 원래 기준 페이지
+    nth?: number; // 동일 텍스트 여러 번일 때 몇 번째인지
+    offsetXPct?: number; // 앵커 기준 상대 X 위치 (%)
+    offsetYPct?: number; // 앵커 기준 상대 Y 위치 (%)
+  };
 }
 
 type RenderTaskType = { promise: Promise<unknown>; cancel: () => void };
+
+// 🔹 pdf.js 텍스트 앵커
+type PageTextAnchor = {
+  text: string;
+  normX: number; // 0~1 (페이지 폭 기준)
+  normY: number; // 0~1 (페이지 높이 기준, 위쪽=0)
+  itemIndex: number;
+};
 
 // 🔹 디자인 기준 사이즈 (V1 과 동일 컨셉)
 const DESIGN_RATIO = PDF_BOUNDARY.height / PDF_BOUNDARY.width;
@@ -59,6 +76,46 @@ function getPageFit(
   return { s, drawW, drawH, offsetX, offsetY };
 }
 
+// 📌 특정 페이지의 텍스트와 위치(0~1 좌표) 목록 얻기
+const getPageTextAnchors = async (
+  pageNo: number,
+  doc: PDFDocumentProxy
+): Promise<PageTextAnchor[]> => {
+  try {
+    const page = await doc.getPage(pageNo);
+    const viewport = page.getViewport({ scale: 1 });
+    const textContent = await page.getTextContent();
+    const anchors: PageTextAnchor[] = [];
+
+    (textContent.items as any[]).forEach((item, idx) => {
+      const str = (item.str || '').trim();
+      if (!str) return;
+
+      const m = item.transform || item.textMatrix;
+      if (!m || m.length < 6) return;
+      const x = m[4];
+      const y = m[5];
+
+      // viewport 좌표로 변환
+      const [vx, vy] = (viewport as any).convertToViewportPoint(x, y);
+      const normX = vx / viewport.width;
+      const normY = 1 - vy / viewport.height; // 위쪽이 0 되도록 뒤집기
+
+      anchors.push({
+        text: str,
+        normX,
+        normY,
+        itemIndex: idx,
+      });
+    });
+
+    return anchors;
+  } catch (e) {
+    console.warn('[PDFWorkspace] getPageTextAnchors error', e);
+    return [];
+  }
+};
+
 // ===== Props/Handle =====
 export interface PDFWorkspaceProps {
   // 공통(에디터/뷰어) : 현재 페이지/총 페이지 변경 알림
@@ -70,8 +127,7 @@ export interface PDFWorkspaceProps {
   // 공통 : 오버레이 보이기/숨기기
   isOverlayVisible?: boolean;
 
-  // ⭐ 에디터 전용 : 헤더에서 넘어오는 선택 도구 상태
-  // selectedCategory?: ToolCategory | null;
+  // ⭐ 에디터 전용 : 헤더에서 넘어오는 선택 도구 상태 (지금은 안 써도 OK)
   selectedCategory?: string | null;
   selectedTool?: string | null;
 
@@ -118,6 +174,9 @@ export interface PDFWorkspaceHandle {
   goNextPage: () => void;
   goToPage: (page: number) => void;
   getPageInfo: () => { currentPage: number; totalPages: number };
+
+  // JSON 앵커 기반 위치 재조정
+  adjustByAnchor: () => Promise<void>;
 }
 
 // ======================================================================
@@ -130,8 +189,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     const {
       onPageInfoChange,
       isOverlayVisible = true,
-      // selectedCategory,
-      // selectedTool,
       readonly = false,
       scale = 1,
       fileUrl,
@@ -621,6 +678,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             wPct: o.wPct,
             hPct: o.hPct,
             value: o.value ?? '',
+            anchor: o.anchor ?? null, // 🔹 앵커 정보도 같이 저장
           })),
         });
       }
@@ -683,6 +741,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               hPct: Math.max(0.01, Math.min(1, hPct)),
               page: Number(pg.page) || 1,
               value: typeof c.value === 'string' ? c.value : '',
+              anchor: c.anchor ?? undefined, // 🔹 JSON에 있던 anchor 그대로 복원
             });
           });
         });
@@ -1176,6 +1235,156 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     });
 
     // =================================================================
+    //  JSON 위치 재조정: 1) 앵커 자동 생성 → 2) 앵커 기반 재배치
+    // =================================================================
+    const adjustByAnchor = async () => {
+      if (!pdfDoc) {
+        alert('먼저 PDF를 불러온 뒤에 위치 재조정을 실행할 수 있습니다.');
+        return;
+      }
+
+      const doc = pdfDoc;
+      const totalPages = doc.numPages;
+      const textCache = new Map<number, PageTextAnchor[]>();
+
+      const loadPageAnchors = async (
+        pageNo: number
+      ): Promise<PageTextAnchor[]> => {
+        const cached = textCache.get(pageNo);
+        if (cached) return cached;
+
+        const list = await getPageTextAnchors(pageNo, doc);
+        textCache.set(pageNo, list);
+        return list;
+      };
+
+      // 1단계: 아직 anchor 없는 오버레이 → 자동 앵커 생성
+      let hasNewAnchor = false;
+
+      const withAnchors: OverlayItem[] = await Promise.all(
+        overlays.map(async ov => {
+          if (ov.anchor && ov.anchor.text) return ov; // 이미 앵커 있음
+
+          const pageNo = Math.min(Math.max(1, ov.page || 1), totalPages);
+          const texts = (await loadPageAnchors(pageNo)) as PageTextAnchor[];
+          if (!texts || texts.length === 0) return ov;
+
+          // 오버레이 위치(0~1)와 가장 가까운 텍스트 찾기
+          let best: PageTextAnchor | null = null;
+          let bestDist = Infinity;
+
+          for (const t of texts) {
+            const dx = t.normX - ov.xPct;
+            const dy = t.normY - ov.yPct;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < bestDist) {
+              bestDist = d2;
+              best = t;
+            }
+          }
+
+          // 너무 멀면 무시 (예: 주변에 텍스트가 없는 영역)
+          const MAX_DIST2 = 0.2 * 0.2; // 대충 20% 이상 떨어져 있으면 버림
+          if (!best || bestDist > MAX_DIST2) return ov;
+
+          const { text: bestText, itemIndex: bestIdx, normX, normY } = best;
+
+          const sameText = texts.filter(t => t.text === bestText);
+          const nth = sameText.findIndex(t => t.itemIndex === bestIdx) + 1 || 1;
+
+          const offsetXPct = ov.xPct - normX;
+          const offsetYPct = ov.yPct - normY;
+
+          hasNewAnchor = true;
+          return {
+            ...ov,
+            anchor: {
+              text: best.text,
+              pageHint: pageNo,
+              nth,
+              offsetXPct,
+              offsetYPct,
+            },
+          } as OverlayItem;
+        })
+      );
+
+      if (hasNewAnchor) {
+        setOverlays(withAnchors);
+        alert(
+          'PDF 텍스트를 기준으로 앵커 정보를 자동 생성했습니다.\n이 상태에서 JSON을 저장하면 anchor 정보가 함께 저장됩니다.'
+        );
+        return;
+      }
+
+      // 2단계: 이미 anchor 있는 경우 → 현재 PDF 기준으로 위치 재조정
+      const adjusted: OverlayItem[] = await Promise.all(
+        withAnchors.map(async ov => {
+          const a = ov.anchor;
+          if (!a || !a.text) return ov;
+
+          const hintPage =
+            typeof a.pageHint === 'number' && a.pageHint > 0
+              ? Math.min(Math.max(1, a.pageHint), totalPages)
+              : Math.min(Math.max(1, ov.page || 1), totalPages);
+
+          const findOnPage = async (
+            pageNo: number
+          ): Promise<PageTextAnchor | null> => {
+            const texts = await loadPageAnchors(pageNo);
+            const matches = texts.filter(t => t.text === a.text);
+            if (matches.length === 0) return null;
+
+            const idx =
+              typeof a.nth === 'number' && a.nth > 0
+                ? Math.min(a.nth, matches.length) - 1
+                : 0;
+
+            return matches[idx] ?? matches[0] ?? null;
+          };
+
+          // 1차: pageHint에서 찾기
+          let base = await findOnPage(hintPage);
+
+          // 2차: 못 찾았으면 전체 페이지 스캔
+          if (!base) {
+            for (let p = 1; p <= totalPages; p++) {
+              if (p === hintPage) continue;
+              base = await findOnPage(p);
+              if (base) break;
+            }
+          }
+
+          if (!base) {
+            console.warn(
+              '[PDFWorkspace] anchor text not found in PDF:',
+              a.text,
+              ov.id
+            );
+            return ov;
+          }
+
+          let nx = base.normX + (a.offsetXPct ?? 0);
+          let ny = base.normY + (a.offsetYPct ?? 0);
+
+          // 0~1 안으로 클램프 (컨트롤 크기도 고려)
+          nx = Math.max(0, Math.min(1 - ov.wPct, nx));
+          ny = Math.max(0, Math.min(1 - ov.hPct, ny));
+
+          return {
+            ...ov,
+            xPct: nx,
+            yPct: ny,
+            page: hintPage,
+          } as OverlayItem;
+        })
+      );
+
+      setOverlays(adjusted);
+      alert('현재 PDF의 텍스트 위치를 기준으로 JSON 위치를 재조정했습니다.');
+    };
+
+    // =================================================================
     //  외부 ref 로 메서드 노출
     // =================================================================
     useImperativeHandle(ref, () => ({
@@ -1205,6 +1414,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       goNextPage,
       goToPage,
       getPageInfo,
+      adjustByAnchor,
     }));
 
     // =================================================================
@@ -1447,7 +1657,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                             top: r.y,
                             width: r.w,
                             height: r.h,
-                            pointerEvents: 'auto', // 입력 가능
+                            pointerEvents: 'auto',
                           }}
                         >
                           {renderOverlayContent(ov)}

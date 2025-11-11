@@ -56,6 +56,8 @@ interface EditorHeaderProps {
   onResizeMinus?: () => void;
   onClearPage?: () => void;
   onClearAll?: () => void;
+  // 🔹 JSON 위치 재조정
+  onAdjustByAnchor?: () => void;
 }
 
 export function EditorHeader({
@@ -82,6 +84,7 @@ export function EditorHeader({
   onResizeMinus,
   onClearPage,
   onClearAll,
+  onAdjustByAnchor,
 }: EditorHeaderProps) {
   // PDF 한 번이라도 불러와야 JSON 관련 버튼/기능 활성화
   const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
@@ -281,6 +284,20 @@ export function EditorHeader({
             }
           >
             JSON 다른이름 저장
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
+            onClick={onAdjustByAnchor}
+            disabled={!hasPdfLoaded}
+            title={
+              hasPdfLoaded
+                ? '앵커 정보를 기반으로 JSON 컴포넌트 위치 재조정'
+                : '먼저 PDF/JSON을 불러와야 합니다'
+            }
+          >
+            JSON 위치 재조정
           </Button>
         </div>
 
