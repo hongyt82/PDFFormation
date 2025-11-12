@@ -5,6 +5,7 @@ import React, {
   useRef,
   useImperativeHandle,
   forwardRef,
+  useCallback,
 } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/types/src/pdf';
@@ -1005,10 +1006,29 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           setSelected([]);
           e.preventDefault();
         }
+
+        // 방향키로 미세 이동 (1px, Shift + 방향키면 5px)
+        if (
+          !mod &&
+          ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)
+        ) {
+          const step = e.shiftKey ? 5 : 1;
+          let dx = 0;
+          let dy = 0;
+
+          if (e.key === 'ArrowLeft') dx = -step;
+          if (e.key === 'ArrowRight') dx = step;
+          if (e.key === 'ArrowUp') dy = -step;
+          if (e.key === 'ArrowDown') dy = step;
+
+          moveSelectedByPx(dx, dy);
+          e.preventDefault();
+        }
       };
       window.addEventListener('keydown', onKey);
       return () => window.removeEventListener('keydown', onKey);
     }, [selected, overlays, currentPage, fit, readonly]);
+    // }, [selected, overlays, currentPage, fit, readonly, moveSelectedByPx]); //-> 이거쓰면 에러남 TS2448: Block-scoped variable 'moveSelectedByPx' used before its declaration.
 
     // =================================================================
     //  에디터 전용 : 정렬/분배 + 크기 조정
@@ -1192,6 +1212,30 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         })
       );
     };
+
+    // 선택된 오버레이를 px 단위로 이동 (에디터 전용)
+    const moveSelectedByPx = useCallback(
+      (dx: number, dy: number) => {
+        if (readonly) return;
+
+        setOverlays(prev =>
+          prev.map(o => {
+            if (o.page !== currentPage || !selected.includes(o.uid)) return o;
+
+            const r = toPx(o);
+            const nx = Math.max(0, Math.min(fit.drawW - r.w, r.x + dx));
+            const ny = Math.max(0, Math.min(fit.drawH - r.h, r.y + dy));
+
+            return {
+              ...o,
+              xPct: nx / fit.drawW,
+              yPct: ny / fit.drawH,
+            };
+          })
+        );
+      },
+      [readonly, currentPage, selected, fit]
+    );
 
     // 문서키 변경 (에디터용)
     const changeDocKey = () => {
