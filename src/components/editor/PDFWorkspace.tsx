@@ -226,12 +226,17 @@ export interface PDFWorkspaceHandle {
   goToPage: (page: number) => void;
   getPageInfo: () => { currentPage: number; totalPages: number };
 
-  // JSON 앵커 기반 위치 재조정
-  adjustByAnchor: () => Promise<void>;
+  // 🔹 앵커 관련
+  generateAnchorsForCurrentPdf: () => Promise<void>; // 앵커 자동 생성
+  repositionByExistingAnchors: () => Promise<void>; // 기존 앵커로 위치 재조정
 
-  // 앵커 JSON 전용
+  // (선택) 앵커 JSON 저장/로드
   downloadAnchorJson: () => void;
   restoreAnchorsFromJson: (file: File) => Promise<void>;
+
+  // 새로 추가: 기준 컨트롤 기준 상대이동 모드
+  shiftFromSelectedOnPage: () => void;  // 현재 페이지, 기준 아래만
+  shiftFromSelectedAll: () => void;     // 기준 아래 + 이후 페이지 전체
 }
 
 // ======================================================================
@@ -1420,11 +1425,13 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     });
 
     // =================================================================
-    //  JSON 위치 재조정: 1) 앵커 자동 생성 → 2) 앵커 기반 재배치
+    //  JSON 위치 재조정: 🔹 1) 앵커 자동 생성  🔹 2) 기존 앵커로 재배치
     // =================================================================
-    const adjustByAnchor = async () => {
+
+    // 1) 현재 PDF + 현재 오버레이를 기준으로 앵커를 자동 생성
+    const generateAnchorsForCurrentPdf = async () => {
       if (!pdfDoc) {
-        alert('먼저 PDF를 불러온 뒤에 위치 재조정을 실행할 수 있습니다.');
+        alert('먼저 PDF를 불러온 뒤에 앵커 자동 생성을 실행할 수 있습니다.');
         return;
       }
 
@@ -1437,7 +1444,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       ): Promise<PageTextAnchor[]> => {
         const cached = textCache.get(pageNo);
         if (cached) return cached;
-
         const list = await getPageTextAnchors(pageNo, doc);
         textCache.set(pageNo, list);
         return list;
@@ -1445,59 +1451,54 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
       const isNumberingOnly = (s: string) => /^\d+(\.\d+)*$/.test(s.trim());
 
-      // 1단계: 아직 anchor 없는 오버레이 → 자동 앵커 생성
       let hasNewAnchor = false;
 
-      const withAnchors: OverlayItem[] = await Promise.all(
+      const updated: OverlayItem[] = await Promise.all(
         overlays.map(async ov => {
-          // 이미 앵커가 있으면 건드리지 않음
+          // 이미 앵커 있으면 건드리지 않음
           if (ov.anchor && ov.anchor.text) return ov;
 
           const pageNo = Math.min(Math.max(1, ov.page || 1), totalPages);
-          const texts = (await loadPageAnchors(pageNo)) as PageTextAnchor[];
+          const texts = await loadPageAnchors(pageNo);
           if (!texts || texts.length === 0) return ov;
 
-          // ===== 컴포넌트 박스 정보 (왼쪽·위쪽 기준) =====
+          // ----- 컴포넌트 박스 기준 (왼쪽 + 세로 중심) -----
+          /*const ovW = isSquareType(ov.type)
+            ? Math.min(ov.wPct, ov.hPct)
+            : ov.wPct;*/
           const ovH = isSquareType(ov.type)
             ? Math.min(ov.wPct, ov.hPct)
             : ov.hPct;
-          const leftX = ov.xPct; // 컴포넌트 왼쪽 (0~1)
-          const topY = ov.yPct; // 컴포넌트 위쪽
-          const bottomY = ov.yPct + ovH; // 컴포넌트 아래쪽
-          const centerY = (topY + bottomY) / 2; // 세로 중심 (가상 줄이 지나는 y)
 
-          // 우리가 찾고 싶은 앵커 기준점 = "컴포넌트 왼쪽, 세로 중심"
+          const leftX = ov.xPct; // 컴포넌트 왼쪽 (가상 세로선)
+          const topY = ov.yPct;
+          const bottomY = ov.yPct + ovH;
+          const centerY = (topY + bottomY) / 2; // 세로 중심
+
           const anchorPX = leftX;
           const anchorPY = centerY;
 
-          // 숫자 패턴만 (1.0 / 2.1 / 3.2.6 …)
-          // const isNumberingOnly = (s: string) => /^\d+(\.\d+)*$/.test(s.trim());
-
-          // 1차 후보: 숫자 패턴 && 컴포넌트 왼쪽 또는 아주 살짝 오른쪽(±0.02 허용)
+          // 1차: 숫자 패턴 + 컴포넌트 왼쪽 근처(조금 오른쪽까지 허용)
           const numericCandidates = texts.filter(
             t => isNumberingOnly(t.text) && t.normX <= leftX + 0.02
           );
 
-          // 2차: 숫자 후보 없으면 전체 텍스트에서 찾기 (차선책)
           let pool = numericCandidates.length > 0 ? numericCandidates : texts;
 
-          // 3차: 같은 라인(세로로 가까운 것) 우선
+          // 2차: 같은 라인(세로로 가까운) 우선
           const sameLine = pool.filter(t => Math.abs(t.normY - centerY) < 0.05);
           if (sameLine.length > 0) {
             pool = sameLine;
           }
 
-          // ===== 스코어링: 세로 차이는 더 민감하게, 그다음 가상줄과의 가로 거리 =====
+          // 3차: 스코어링 (세로 차이를 더 민감하게)
           let best: PageTextAnchor | null = null;
           let bestScore = Infinity;
 
           for (const t of pool) {
-            const dx = anchorPX - t.normX; // 가상줄(leftX)와 텍스트 x 차이
-            const dy = anchorPY - t.normY; // 컴포넌트 중심 y와 텍스트 y 차이
-
-            // 세로 차이를 더 크게 반영 (x는 1배, y는 3배 가중 후 제곱)
+            const dx = anchorPX - t.normX;
+            const dy = anchorPY - t.normY;
             const score = (Math.abs(dy) * 3) ** 2 + dx * dx;
-
             if (score < bestScore) {
               bestScore = score;
               best = t;
@@ -1506,13 +1507,12 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
           if (!best) return ov;
 
-          // 너무 멀면 버리기 (앵커로 쓰기 어렵다고 판단)
-          const MAX_DIST2 = 0.25 * 0.25; // 필요하면 0.2~0.3 사이로 조절
+          // 너무 멀면 버리기
+          const MAX_DIST2 = 0.25 * 0.25;
           const ddx = anchorPX - best.normX;
           const ddy = anchorPY - best.normY;
           if (ddx * ddx + ddy * ddy > MAX_DIST2) return ov;
 
-          // 동등한 텍스트가 여러 번 있으면 몇 번째인지(nth) 저장
           const { text: bestText, itemIndex: bestIdx, normX, normY } = best;
           const sameText = texts.filter(t => t.text === bestText);
           const nth = sameText.findIndex(t => t.itemIndex === bestIdx) + 1 || 1;
@@ -1539,19 +1539,44 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         })
       );
 
-      if (hasNewAnchor) {
-        setOverlays(withAnchors);
+      if (!hasNewAnchor) {
         alert(
-          'PDF 텍스트를 기준으로 앵커 정보를 자동 생성했습니다.\n이 상태에서 JSON을 저장하면 anchor 정보가 함께 저장됩니다.'
+          '새로 생성할 앵커가 없습니다. (이미 모든 컴포넌트에 앵커가 있거나, 텍스트를 찾지 못했습니다.)'
         );
         return;
       }
 
-      // 2단계: 이미 anchor 있는 경우 → 현재 PDF 기준으로 위치 재조정
+      setOverlays(updated);
+      alert(
+        'PDF 텍스트를 기준으로 앵커 정보를 자동 생성했습니다.\n이 상태에서 Anchor JSON을 저장해 두면, 서식 개정 시 재사용할 수 있습니다.'
+      );
+    };
+
+    // 2) 이미 앵커가 있는 컴포넌트를, 현재 PDF 텍스트 기준으로 재배치
+    const repositionByExistingAnchors = async () => {
+      if (!pdfDoc) {
+        alert('먼저 PDF를 불러온 뒤에 위치 재조정을 실행할 수 있습니다.');
+        return;
+      }
+
+      const doc = pdfDoc;
+      const totalPages = doc.numPages;
+      const textCache = new Map<number, PageTextAnchor[]>();
+
+      const loadPageAnchors = async (
+        pageNo: number
+      ): Promise<PageTextAnchor[]> => {
+        const cached = textCache.get(pageNo);
+        if (cached) return cached;
+        const list = await getPageTextAnchors(pageNo, doc);
+        textCache.set(pageNo, list);
+        return list;
+      };
+
       const adjusted: OverlayItem[] = await Promise.all(
-        withAnchors.map(async ov => {
+        overlays.map(async ov => {
           const a = ov.anchor;
-          if (!a || !a.text) return ov;
+          if (!a || !a.text) return ov; // 앵커 없는 놈은 건드리지 않음
 
           const hintPage =
             typeof a.pageHint === 'number' && a.pageHint > 0
@@ -1565,7 +1590,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             const matches = texts.filter(t => t.text === a.text);
             if (matches.length === 0) return null;
 
-            // baseXPct / baseYPct 를 가진 경우: 그 위치와 가장 가까운 것 선택
+            // baseXPct/baseYPct 가 있으면 그 좌표와 가장 가까운 텍스트 선택
             if (
               typeof a.baseXPct === 'number' &&
               typeof a.baseYPct === 'number'
@@ -1584,7 +1609,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               return best;
             }
 
-            // (옛 JSON 호환) base 값이 없으면 예전처럼 nth 우선
+            // (구버전 호환) base 값이 없으면 nth 기준으로 선택
             const idx =
               typeof a.nth === 'number' && a.nth > 0
                 ? Math.min(a.nth, matches.length) - 1
@@ -1616,7 +1641,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           let nx = base.normX + (a.offsetXPct ?? 0);
           let ny = base.normY + (a.offsetYPct ?? 0);
 
-          // 0~1 범위로 클램프 (컨트롤 크기도 고려)
+          // 0~1 범위 클램프 (컨트롤 크기 고려)
           nx = Math.max(0, Math.min(1 - ov.wPct, nx));
           ny = Math.max(0, Math.min(1 - ov.hPct, ny));
 
@@ -1635,7 +1660,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       );
 
       setOverlays(adjusted);
-      alert('현재 PDF의 텍스트 위치를 기준으로 JSON 위치를 재조정했습니다.');
+      alert('기존 앵커 정보를 기준으로 JSON 컴포넌트 위치를 재조정했습니다.');
     };
 
     // =================================================================
@@ -1668,9 +1693,10 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       goNextPage,
       goToPage,
       getPageInfo,
-      adjustByAnchor,
 
-      // 앵커 추가
+      // 🔹 앵커 관련
+      generateAnchorsForCurrentPdf,
+      repositionByExistingAnchors,
       downloadAnchorJson,
       restoreAnchorsFromJson,
     }));

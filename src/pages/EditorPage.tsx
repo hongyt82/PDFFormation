@@ -244,9 +244,13 @@ export function EditorPage() {
           onResizeMinus={handleResizeMinus}
           onClearPage={handleClearPage}
           onClearAll={handleClearAll}
-          onAdjustByAnchor={async () => {
+          onGenerateAnchors={async () => {
             if (!wsRef.current) return;
-            await wsRef.current.adjustByAnchor();
+            await wsRef.current.generateAnchorsForCurrentPdf();
+          }}
+          onRepositionByAnchors={async () => {
+            if (!wsRef.current) return;
+            await wsRef.current.repositionByExistingAnchors();
           }}
         />
       </div>

@@ -60,8 +60,9 @@ interface EditorHeaderProps {
   onResizeMinus?: () => void;
   onClearPage?: () => void;
   onClearAll?: () => void;
-  // 🔹 JSON 위치 재조정
-  onAdjustByAnchor?: () => void;
+  // 🔹 앵커 관련
+  onGenerateAnchors?: () => void; // 앵커 자동 생성
+  onRepositionByAnchors?: () => void; // 기존 앵커로 위치 재조정
 }
 
 export function EditorHeader({
@@ -90,7 +91,8 @@ export function EditorHeader({
   onResizeMinus,
   onClearPage,
   onClearAll,
-  onAdjustByAnchor,
+  onGenerateAnchors,
+  onRepositionByAnchors,
 }: EditorHeaderProps) {
   // PDF 한 번이라도 불러와야 JSON 관련 버튼/기능 활성화
   const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
@@ -356,20 +358,36 @@ export function EditorHeader({
             앵커 JSON 불러오기
           </Button>
 
-          {/* 위치 재조정 */}
+          {/* 앵커 자동 생성 */}
           <Button
             variant="ghost"
             size="sm"
             className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
-            onClick={onAdjustByAnchor}
+            onClick={onGenerateAnchors}
             disabled={!hasPdfLoaded}
             title={
               hasPdfLoaded
-                ? '앵커 정보를 기반으로 JSON 컴포넌트 위치 재조정'
-                : '먼저 PDF/JSON을 불러와야 합니다'
+                ? '현재 PDF와 컴포넌트 위치를 기준으로 앵커 정보를 자동 생성합니다.'
+                : '먼저 PDF를 불러온 뒤 JSON 템플릿을 로드해야 합니다.'
             }
           >
-            JSON 위치 재조정
+            앵커 자동 생성
+          </Button>
+
+          {/* 앵커 기반 위치 재조정 */}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
+            onClick={onRepositionByAnchors}
+            disabled={!hasPdfLoaded}
+            title={
+              hasPdfLoaded
+                ? '저장된 앵커 정보를 기준으로 JSON 컴포넌트 위치를 재조정합니다.'
+                : '먼저 PDF를 불러온 뒤 JSON 템플릿을 로드해야 합니다.'
+            }
+          >
+            앵커 위치 재조정
           </Button>
         </div>
 
