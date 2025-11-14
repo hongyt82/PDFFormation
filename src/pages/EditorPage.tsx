@@ -229,6 +229,9 @@ export function EditorPage() {
             console.log('📄 [EditorPage] importPdf from header', file.name);
             wsRef.current?.loadPdfFile(file);
           }}
+          // 🔹 앵커 JSON <-> PDFWorkspace 연결
+          onSaveAnchorJson={() => wsRef.current?.downloadAnchorJson()}
+          onLoadAnchorJson={file => wsRef.current?.restoreAnchorsFromJson(file)}
           onAlignLeft={handleAlignLeft}
           onAlignHCenter={handleAlignHCenter}
           onAlignRight={handleAlignRight}

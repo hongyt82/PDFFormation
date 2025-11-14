@@ -43,6 +43,10 @@ interface EditorHeaderProps {
   onLoadTemplate?: (file: File) => void;
   onImportPdf?: (file: File) => void;
 
+  // 🔹 앵커 JSON 전용 액션
+  onSaveAnchorJson?: () => void;
+  onLoadAnchorJson?: (file: File) => void;
+
   // 정렬/분배/크기/초기화 액션
   onAlignLeft?: () => void;
   onAlignHCenter?: () => void;
@@ -72,6 +76,8 @@ export function EditorHeader({
   onSaveTemplateAs,
   onLoadTemplate,
   onImportPdf,
+  onSaveAnchorJson,
+  onLoadAnchorJson,
   onAlignLeft,
   onAlignHCenter,
   onAlignRight,
@@ -134,6 +140,28 @@ export function EditorHeader({
     input.click();
   };
 
+  // 🔹 앵커 JSON 불러오기용
+  const pickAnchorJsonFile = () => {
+    if (!hasPdfLoaded) {
+      alert('먼저 PDF를 불러온 후 앵커 JSON을 불러와 주세요.');
+      console.warn('[EditorHeader] Anchor JSON 불러오기 차단: PDF 미로드');
+      return;
+    }
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/json';
+    input.onchange = () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      console.log('[EditorHeader] Anchor JSON 파일 선택:', {
+        name: f.name,
+        size: f.size,
+      });
+      onLoadAnchorJson?.(f);
+    };
+    input.click();
+  };
+
   const handleSaveTemplate = () => {
     if (!hasPdfLoaded) {
       alert('먼저 PDF와 템플릿을 로드한 뒤 저장할 수 있습니다.');
@@ -150,6 +178,16 @@ export function EditorHeader({
     }
     console.log('💾 [EditorHeader] JSON 템플릿 다른 이름으로 저장');
     onSaveTemplateAs?.();
+  };
+
+  // 🔹 앵커 JSON 저장
+  const handleSaveAnchorJson = () => {
+    if (!hasPdfLoaded) {
+      alert('먼저 PDF와 템플릿을 로드한 뒤 앵커를 저장할 수 있습니다.');
+      return;
+    }
+    console.log('💾 [EditorHeader] 앵커 JSON 저장');
+    onSaveAnchorJson?.();
   };
 
   const handleSetDocKey = () => {
@@ -243,6 +281,8 @@ export function EditorHeader({
           >
             문서키: {docKey}
           </Button>
+
+          {/* 기본 템플릿 JSON */}
           <Button
             variant="ghost"
             size="sm"
@@ -285,6 +325,38 @@ export function EditorHeader({
           >
             JSON 다른이름 저장
           </Button>
+
+          {/* 앵커 JSON 전용 */}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
+            onClick={handleSaveAnchorJson}
+            disabled={!hasPdfLoaded}
+            title={
+              hasPdfLoaded
+                ? '현재 컨트롤들의 앵커 정보를 별도 JSON으로 저장'
+                : '먼저 PDF/템플릿을 불러와야 합니다'
+            }
+          >
+            앵커 JSON 저장
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
+            onClick={pickAnchorJsonFile}
+            disabled={!hasPdfLoaded}
+            title={
+              hasPdfLoaded
+                ? '앵커 JSON 불러와서 컨트롤에 앵커 매핑'
+                : '먼저 PDF/템플릿을 불러와야 합니다'
+            }
+          >
+            앵커 JSON 불러오기
+          </Button>
+
+          {/* 위치 재조정 */}
           <Button
             variant="ghost"
             size="sm"
