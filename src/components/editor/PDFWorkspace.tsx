@@ -61,42 +61,35 @@ function getPageFit(
 
 // ===== Props/Handle =====
 export interface PDFWorkspaceProps {
-  // 공통(에디터/뷰어) : 현재 페이지/총 페이지 변경 알림
   onPageInfoChange?: (info: {
     currentPage: number;
     totalPages: number;
   }) => void;
 
-  // 공통 : 오버레이 보이기/숨기기
   isOverlayVisible?: boolean;
 
-  // ⭐ 에디터 전용 : 헤더에서 넘어오는 선택 도구 상태
-  // selectedCategory?: ToolCategory | null;
   selectedCategory?: string | null;
   selectedTool?: string | null;
 
-  // 뷰어 모드 플래그 (true 이면 입력만, 위치편집/단축키 모두 막기)
   readonly?: boolean;
-
-  // 부모에서 주는 전체 스케일 (Zoom)
   scale?: number;
 
-  // ----- 뷰어 전용 props -----
-  fileUrl?: string; // PDF 파일 URL
-  overlays?: Record<number, OverlayItem[]>; // JSON 에서 넘어온 오버레이 (페이지별)
-  logicalPages?: TemplatePage[]; // JSON 의 논리 페이지(가상페이지 + pdfPageNo 매핑)
-  currentPage?: number; // 외부 제어용 현재 페이지(뷰어)
+  // 뷰어 전용
+  fileUrl?: string;
+  overlays?: Record<number, OverlayItem[]>;
+  logicalPages?: TemplatePage[];
+  currentPage?: number;
 }
 
 export interface PDFWorkspaceHandle {
-  // 파일/JSON (에디터용)
+  // 파일/JSON
   loadPdfFile: (file: File) => void;
   restoreFromJson: (file: File) => Promise<void>;
   downloadJson: () => void;
   downloadJsonAs: () => void;
   changeDocKey: () => void;
 
-  // 컴포넌트 조작 (에디터용)
+  // 컴포넌트 조작
   addOverlay: (type: OverlayType) => void;
   clearPage: () => void;
   clearAll: () => void;
@@ -113,7 +106,10 @@ export interface PDFWorkspaceHandle {
   resizeSelectedPlus: () => void;
   resizeSelectedMinus: () => void;
 
-  // 페이지 이동 (에디터/뷰어 공통)
+  // 선택 + 아래줄 + 이후 페이지 전체 이동
+  shiftBelowAndNext: (deltaXPct: number, deltaYPct: number) => void;
+
+  // 페이지 이동
   goPrevPage: () => void;
   goNextPage: () => void;
   goToPage: (page: number) => void;
@@ -122,16 +118,12 @@ export interface PDFWorkspaceHandle {
 
 // ======================================================================
 //  PDFWorkspace (에디터 + 뷰어 겸용)
-//  - 에디터: readonly=false → Rnd 로 위치/크기 편집
-//  - 뷰어  : readonly=true  → 위치 고정 + 값 입력만 가능
 // ======================================================================
 export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
   (props, ref) => {
     const {
       onPageInfoChange,
       isOverlayVisible = true,
-      // selectedCategory,
-      // selectedTool,
       readonly = false,
       scale = 1,
       fileUrl,
@@ -139,24 +131,21 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       logicalPages,
     } = props;
 
-    // 뷰어에서 JSON으로 넘겨주는 오버레이 맵
     const overlaysByPage = props.overlays;
 
     // ====== PDF 로딩 상태 ======
-    const [file, setFile] = useState<File | null>(null); // 에디터에서만 사용
+    const [file, setFile] = useState<File | null>(null);
     const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
-    const [numPages, setNumPages] = useState(0); // 실제 PDF 페이지 수
-    const [currentPage, setCurrentPage] = useState(() => externalPage ?? 1); // "논리 페이지" 기준
+    const [numPages, setNumPages] = useState(0);
+    const [currentPage, setCurrentPage] = useState(() => externalPage ?? 1);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const renderTaskRef = useRef<RenderTaskType | null>(null);
 
-    // 현재 페이지 프레임 (세로/가로에 따라 720x1020 또는 1020x720)
     const [pageBox, setPageBox] = useState<{ w: number; h: number }>({
       w: FIXED_W,
       h: FIXED_H,
     });
 
-    // Aspect-Fit 결과 — pageBox 기준
     const [fit, setFit] = useState({
       drawW: FIXED_W,
       drawH: FIXED_H,
@@ -180,7 +169,42 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       department: '경영팀',
     });
 
-    // ====== 편집 전용 상태 (뷰어에서는 거의 사용 안 함) ======
+    // ====== Undo / Redo ======
+    const undoStack = useRef<OverlayItem[][]>([]);
+    const redoStack = useRef<OverlayItem[][]>([]);
+    const dragUndoSnapshotRef = useRef<OverlayItem[] | null>(null);
+    const MAX_HISTORY = 100;
+
+    const pushUndoSnapshot = (snapshot?: OverlayItem[]) => {
+      const snap = snapshot ?? overlays.map(o => ({ ...o }));
+      undoStack.current.push(snap);
+      if (undoStack.current.length > MAX_HISTORY) {
+        undoStack.current.shift();
+      }
+      redoStack.current = [];
+    };
+
+    const clearHistory = () => {
+      undoStack.current = [];
+      redoStack.current = [];
+      dragUndoSnapshotRef.current = null;
+    };
+
+    const undo = () => {
+      if (!undoStack.current.length) return;
+      const prev = undoStack.current.pop()!;
+      redoStack.current.push(overlays.map(o => ({ ...o })));
+      setOverlays(prev.map(o => ({ ...o })));
+    };
+
+    const redo = () => {
+      if (!redoStack.current.length) return;
+      const next = redoStack.current.pop()!;
+      undoStack.current.push(overlays.map(o => ({ ...o })));
+      setOverlays(next.map(o => ({ ...o })));
+    };
+
+    // ====== 편집 전용 상태 ======
     const innerRef = useRef<HTMLDivElement | null>(null);
     const [selected, setSelected] = useState<string[]>([]);
     const [isMarquee, setIsMarquee] = useState(false);
@@ -234,10 +258,10 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           const loadingTask = (pdfjsLib as any).getDocument(
             withCMap
               ? {
-                  data: arrayBuffer,
-                  cMapUrl: '/pdfjs/cmaps/',
-                  cMapPacked: true,
-                }
+                data: arrayBuffer,
+                cMapUrl: '/pdfjs/cmaps/',
+                cMapPacked: true,
+              }
               : { data: arrayBuffer }
           );
           const doc: PDFDocumentProxy = await loadingTask.promise;
@@ -245,6 +269,8 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           setNumPages(doc.numPages);
           setCurrentPage(1);
           setMeta(genMeta());
+          clearHistory();
+          setOverlays([]);
         };
 
         try {
@@ -273,10 +299,10 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             const loadingTask = (pdfjsLib as any).getDocument(
               withCMap
                 ? {
-                    data: arrayBuffer,
-                    cMapUrl: '/pdfjs/cmaps/',
-                    cMapPacked: true,
-                  }
+                  data: arrayBuffer,
+                  cMapUrl: '/pdfjs/cmaps/',
+                  cMapPacked: true,
+                }
                 : { data: arrayBuffer }
             );
             const doc: PDFDocumentProxy = await loadingTask.promise;
@@ -284,6 +310,8 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             setNumPages(doc.numPages);
             setCurrentPage(1);
             setMeta(genMeta());
+            clearHistory();
+            setOverlays([]);
           };
 
           try {
@@ -311,7 +339,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     }, [fileUrl]);
 
     // =================================================================
-    //  현재 페이지 렌더링 (Aspect-Fit + DPR, 가로/세로 + 가상페이지)
+    //  현재 페이지 렌더링
     // =================================================================
     useEffect(() => {
       if (!pdfDoc) return;
@@ -331,7 +359,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
-        // ----- 뷰어 전용 : 논리 페이지/가상 페이지 처리 -----
         const hasLogical =
           readonly && Array.isArray(logicalPages) && logicalPages.length > 0;
 
@@ -341,9 +368,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           typeof (lp as any).pdfPageNo === 'number' &&
           (lp as any).pdfPageNo > 0
             ? Math.min(
-                Math.max(1, (lp as any).pdfPageNo as number),
-                pdfDoc.numPages
-              )
+              Math.max(1, (lp as any).pdfPageNo as number),
+              pdfDoc.numPages
+            )
             : null;
 
         const isVirtual = hasLogical && !mappedNo;
@@ -351,7 +378,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           mappedNo ?? Math.min(Math.max(currentPage, 1), pdfDoc.numPages);
 
         if (!isVirtual) {
-          // === 실제 PDF 페이지 렌더 ===
           const page: PDFPageProxy = await pdfDoc.getPage(realPageNo);
           const viewport = page.getViewport({ scale: 1 });
 
@@ -389,7 +415,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             renderTaskRef.current = null;
           }
         } else {
-          // === 가상 페이지 렌더 (논리 페이지에만 존재, 실제 PDF 없음) ===
           const W = (lp as any)?.width || FIXED_W;
           const H = (lp as any)?.height || FIXED_H;
           const isLandscape = W > H;
@@ -397,7 +422,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           const BH = isLandscape ? FIXED_W : FIXED_H;
 
           setPageBox({ w: BW, h: BH });
-          // 가상 페이지는 프레임 전체가 draw 영역
           setFit({ drawW: BW, drawH: BH, offsetX: 0, offsetY: 0 });
 
           const dpr = window.devicePixelRatio || 1;
@@ -430,7 +454,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
     // =================================================================
     //  상위(Page)에 현재 페이지/총 페이지 전달
-    //  - 뷰어에서는 logicalPages.length 기준으로 총 페이지 사용
     // =================================================================
     useEffect(() => {
       const total =
@@ -441,12 +464,11 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     }, [currentPage, numPages, onPageInfoChange, readonly, logicalPages]);
 
     // =================================================================
-    //  뷰어 모드일 때 JSON에서 넘어온 오버레이 적용
+    //  뷰어 : JSON 오버레이 적용
     // =================================================================
     useEffect(() => {
       if (!readonly || !overlaysByPage) return;
       const list = overlaysByPage[currentPage] ?? [];
-      // 페이지 이동 시 해당 페이지 오버레이 값 복원
       setOverlays(list.map(o => ({ ...o })));
     }, [readonly, overlaysByPage, currentPage]);
 
@@ -472,7 +494,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       return `${docKey}${p}${c}`.slice(0, 12);
     };
 
-    // pct↔px (inner layer 기준 = fit.drawW / fit.drawH)
     const toPx = (ov: OverlayItem) => {
       const w = ov.wPct * fit.drawW;
       const h = ov.hPct * fit.drawH;
@@ -497,6 +518,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       width: number,
       height: number
     ) => {
+      pushUndoSnapshot();
       const wPct = clamp01(width / fit.drawW);
       const hPct = clamp01(height / fit.drawH);
       const xPct = clamp01(left / fit.drawW);
@@ -506,18 +528,17 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         prev.map(o =>
           o.uid === uid
             ? {
-                ...o,
-                xPct: Math.max(0, Math.min(1 - wPct, xPct)),
-                yPct: Math.max(0, Math.min(1 - hPct, yPct)),
-                wPct: isSquareType(o.type) ? Math.min(wPct, hPct) : wPct,
-                hPct: isSquareType(o.type) ? Math.min(wPct, hPct) : hPct,
-              }
+              ...o,
+              xPct: Math.max(0, Math.min(1 - wPct, xPct)),
+              yPct: Math.max(0, Math.min(1 - hPct, yPct)),
+              wPct: isSquareType(o.type) ? Math.min(wPct, hPct) : wPct,
+              hPct: isSquareType(o.type) ? Math.min(wPct, hPct) : hPct,
+            }
             : o
         )
       );
     };
 
-    // ★ 위치만 갱신(정렬/분배용) — 크기 보존
     const applyPos = (uid: string, left: number, top: number) => {
       setOverlays(prev =>
         prev.map(o => {
@@ -541,8 +562,11 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     //  에디터 전용 : overlay 추가/삭제
     // =================================================================
     const addOverlay = (type: OverlayType) => {
-      if (readonly) return; // 뷰어에서는 추가 막기
+      if (readonly) return;
       if (!pdfDoc) return;
+
+      pushUndoSnapshot();
+
       const def: Record<
         OverlayType,
         { wPct: number; hPct: number; value: string }
@@ -581,12 +605,18 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
     const clearPage = () => {
       if (readonly) return;
+      pushUndoSnapshot();
       setOverlays(prev => prev.filter(o => o.page !== currentPage));
     };
-    const clearAll = () => setOverlays([]);
+
+    const clearAll = () => {
+      if (readonly) return;
+      pushUndoSnapshot();
+      setOverlays([]);
+    };
 
     // =================================================================
-    //  JSON 저장/로드 (에디터에서 사용)
+    //  JSON 저장/로드
     // =================================================================
     const buildJson = () => {
       if (!pdfDoc) return null;
@@ -664,6 +694,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           alert('올바른 JSON 포맷이 아닙니다.');
           return;
         }
+
+        pushUndoSnapshot();
+
         const restored: OverlayItem[] = [];
         obj.pages.forEach((pg: any) => {
           const W: number = pg.width || FIXED_W;
@@ -696,16 +729,19 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     };
 
     // =================================================================
-    //  뷰어 전용 : 값 입력 컨트롤 (checkbox, date, 서명 등)
+    //  뷰어 전용 : 값 입력 컨트롤
     // =================================================================
-    const setCheckbox = (uid: string, checked: boolean) =>
+    const setCheckbox = (uid: string, checked: boolean) => {
+      pushUndoSnapshot();
       setOverlays(prev =>
         prev.map(o =>
           o.uid === uid ? { ...o, value: checked ? 'y' : 'n' } : o
         )
       );
+    };
 
-    const cycleCircle = (uid: string) =>
+    const cycleCircle = (uid: string) => {
+      pushUndoSnapshot();
       setOverlays(prev =>
         prev.map(o => {
           if (o.uid !== uid) return o;
@@ -715,12 +751,21 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           return { ...o, value: next };
         })
       );
+    };
 
-    const setText = (uid: string, value: string) =>
-      setOverlays(prev => prev.map(o => (o.uid === uid ? { ...o, value } : o)));
+    const setText = (uid: string, value: string) => {
+      pushUndoSnapshot();
+      setOverlays(prev =>
+        prev.map(o => (o.uid === uid ? { ...o, value } : o))
+      );
+    };
 
-    const setDate = (uid: string, value: string) =>
-      setOverlays(prev => prev.map(o => (o.uid === uid ? { ...o, value } : o)));
+    const setDate = (uid: string, value: string) => {
+      pushUndoSnapshot();
+      setOverlays(prev =>
+        prev.map(o => (o.uid === uid ? { ...o, value } : o))
+      );
+    };
 
     const setSignature = (uid: string) => {
       const input = document.createElement('input');
@@ -729,6 +774,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       input.onchange = e => {
         const f = (e.currentTarget as HTMLInputElement).files?.[0];
         if (!f) return;
+
+        pushUndoSnapshot();
+
         const reader = new FileReader();
         reader.onload = () => {
           setOverlays(prev =>
@@ -743,7 +791,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     };
 
     // =================================================================
-    //  편집용 마우스 핸들러 (뷰어에서는 readonly 체크로 모두 막는다)
+    //  편집용 마우스 핸들러
     // =================================================================
     const onInnerMouseDown: React.MouseEventHandler<HTMLDivElement> = e => {
       if (readonly) return;
@@ -826,6 +874,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           const { x, y } = toPx(o);
           startPxByUid[o.uid] = { x, y };
         });
+
+      dragUndoSnapshotRef.current = overlays.map(o => ({ ...o }));
+
       groupDragRef.current = {
         active: true,
         anchorUid: uid,
@@ -838,9 +889,11 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       if (readonly) return;
       const st = groupDragRef.current;
       if (!st.active || !st.startAnchorPx) return;
+
       const dx = d.x - st.startAnchorPx.x;
       const dy = d.y - st.startAnchorPx.y;
       const sel = selected.includes(uid) ? selected : [uid];
+
       setOverlays(prev =>
         prev.map(o => {
           if (o.page !== currentPage || !sel.includes(o.uid)) return o;
@@ -866,6 +919,12 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
     const onOverlayDragStop = () => {
       if (readonly) return;
+
+      if (dragUndoSnapshotRef.current) {
+        pushUndoSnapshot(dragUndoSnapshotRef.current);
+        dragUndoSnapshotRef.current = null;
+      }
+
       groupDragRef.current = {
         active: false,
         anchorUid: null,
@@ -878,19 +937,41 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     //  에디터 전용 : 키보드 단축키
     // =================================================================
     useEffect(() => {
-      if (readonly) return; // 뷰어에서는 전부 막기
+      if (readonly) return;
       const onKey = (e: KeyboardEvent) => {
         const mod = e.ctrlKey || e.metaKey;
         const inPage = overlays.filter(o => o.page === currentPage);
+
+        // === Undo / Redo ===
+        if (mod && !e.shiftKey && e.key.toLowerCase() === 'z') {
+          undo();
+          e.preventDefault();
+          return;
+        }
+        if (mod && e.shiftKey && e.key.toLowerCase() === 'z') {
+          redo();
+          e.preventDefault();
+          return;
+        }
+        if (mod && e.key.toLowerCase() === 'y') {
+          redo();
+          e.preventDefault();
+          return;
+        }
+
+        // === Copy / Paste / Duplicate / Select All / Delete ===
         if (mod && e.key.toLowerCase() === 'c') {
           clipboardRef.current = inPage
             .filter(o => selected.includes(o.uid))
             .map(o => ({ ...o }));
           e.preventDefault();
+          return;
         }
+
         if (mod && e.key.toLowerCase() === 'v') {
           const src = clipboardRef.current || [];
           if (src.length === 0) return;
+          pushUndoSnapshot();
           const offsetPx = 12;
           setOverlays(prev => {
             const created: OverlayItem[] = [];
@@ -911,10 +992,13 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             return [...prev, ...created];
           });
           e.preventDefault();
+          return;
         }
+
         if (mod && e.key.toLowerCase() === 'd') {
           const src = inPage.filter(o => selected.includes(o.uid));
           if (src.length === 0) return;
+          pushUndoSnapshot();
           const offsetPx = 12;
           setOverlays(prev => {
             const created: OverlayItem[] = [];
@@ -935,16 +1019,130 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             return [...prev, ...created];
           });
           e.preventDefault();
+          return;
         }
+
         if (mod && e.key.toLowerCase() === 'a') {
           setSelected(inPage.map(o => o.uid));
           e.preventDefault();
+          return;
         }
+
         if (e.key === 'Delete' || e.key === 'Backspace') {
           if (selected.length === 0) return;
+          pushUndoSnapshot();
           setOverlays(prev => prev.filter(o => !selected.includes(o.uid)));
           setSelected([]);
           e.preventDefault();
+          return;
+        }
+
+        // === (1) 페이지 안 선택된 것만 이동: Arrow (mod 없이) ===
+        if (!mod) {
+          const nudgeStep = 0.005; // 페이지 안에서 살살 움직이는 기본 단위
+
+          if (
+            e.key === 'ArrowUp' ||
+            e.key === 'ArrowDown' ||
+            e.key === 'ArrowLeft' ||
+            e.key === 'ArrowRight'
+          ) {
+            const hasSelectedInPage = overlays.some(
+              o => o.page === currentPage && selected.includes(o.uid)
+            );
+            if (!hasSelectedInPage) return;
+
+            pushUndoSnapshot();
+
+            setOverlays(prev =>
+              prev.map(o => {
+                if (o.page !== currentPage || !selected.includes(o.uid)) {
+                  return o;
+                }
+
+                let x = o.xPct;
+                let y = o.yPct;
+
+                if (e.key === 'ArrowLeft') x -= nudgeStep;
+                if (e.key === 'ArrowRight') x += nudgeStep;
+                if (e.key === 'ArrowUp') y -= nudgeStep;
+                if (e.key === 'ArrowDown') y += nudgeStep;
+
+                const maxX = 1 - o.wPct;
+                const maxY = 1 - o.hPct;
+                x = Math.max(0, Math.min(maxX, x));
+                y = Math.max(0, Math.min(maxY, y));
+
+                return {
+                  ...o,
+                  xPct: x,
+                  yPct: y,
+                };
+              })
+            );
+
+            e.preventDefault();
+            return;
+          }
+        }
+
+        // === (2) 전체 이동: Ctrl + 방향키 ===
+        const coarseStep = 0.02;
+        const fineStep = 0.005;
+
+        if (mod && !e.shiftKey) {
+          if (e.key === 'ArrowDown') {
+            pushUndoSnapshot();
+            shiftBelowAndNext(0, coarseStep);
+            e.preventDefault();
+            return;
+          }
+          if (e.key === 'ArrowUp') {
+            pushUndoSnapshot();
+            shiftBelowAndNext(0, -coarseStep);
+            e.preventDefault();
+            return;
+          }
+          if (e.key === 'ArrowRight') {
+            pushUndoSnapshot();
+            shiftBelowAndNext(coarseStep, 0);
+            e.preventDefault();
+            return;
+          }
+          if (e.key === 'ArrowLeft') {
+            pushUndoSnapshot();
+            shiftBelowAndNext(-coarseStep, 0);
+            e.preventDefault();
+            return;
+          }
+        }
+
+        // === (3) 전체 이동: Ctrl + Shift + 방향키 (fine) ===
+        if (mod && e.shiftKey) {
+          if (e.key === 'ArrowDown') {
+            pushUndoSnapshot();
+            shiftBelowAndNext(0, fineStep);
+            e.preventDefault();
+            return;
+          }
+          if (e.key === 'ArrowUp') {
+            pushUndoSnapshot();
+            shiftBelowAndNext(0, -fineStep);
+            e.preventDefault();
+            return;
+          }
+          if (e.key === 'ArrowRight') {
+            pushUndoSnapshot();
+            shiftBelowAndNext(fineStep, 0);
+            e.preventDefault();
+            return;
+          }
+          if (e.key === 'ArrowLeft') {
+            pushUndoSnapshot();
+            shiftBelowAndNext(-fineStep, 0);
+            e.preventDefault();
+            return;
+          }
         }
       };
       window.addEventListener('keydown', onKey);
@@ -952,15 +1150,70 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     }, [selected, overlays, currentPage, fit, readonly]);
 
     // =================================================================
-    //  에디터 전용 : 정렬/분배 + 크기 조정
+    //  에디터 전용 : 정렬/분배 + 크기 조정 + 전체 이동
     // =================================================================
     const selectedInPage = () =>
       overlays.filter(o => o.page === currentPage && selected.includes(o.uid));
+
+    // 선택 + 아래줄 + 이후 페이지 전체 이동 (x,y % 단위)
+    const shiftBelowAndNext = (deltaXPct: number, deltaYPct: number) => {
+      if (readonly) return;
+
+      const items = selectedInPage();
+      if (items.length === 0) return;
+
+      const anchorY = Math.min(...items.map(o => o.yPct));
+
+      const totalPages =
+        readonly && Array.isArray(logicalPages) && logicalPages.length > 0
+          ? logicalPages.length
+          : (pdfDoc?.numPages ?? numPages);
+
+      setOverlays(prev =>
+        prev.map(o => {
+          const isOnCurrentAndBelow =
+            o.page === currentPage && o.yPct >= anchorY;
+          const isOnLaterPage = o.page > currentPage;
+
+          if (!isOnCurrentAndBelow && !isOnLaterPage) return o;
+
+          let x = o.xPct + deltaXPct;
+          const maxX = 1 - o.wPct;
+          x = Math.max(0, Math.min(maxX, x));
+
+          let y = o.yPct + deltaYPct;
+          let page = o.page;
+
+          if (deltaYPct > 0) {
+            while (y + o.hPct > 1 && page < totalPages) {
+              y -= 1;
+              page += 1;
+            }
+          } else if (deltaYPct < 0) {
+            while (y < 0 && page > 1) {
+              y += 1;
+              page -= 1;
+            }
+          }
+
+          const maxY = 1 - o.hPct;
+          y = Math.max(0, Math.min(maxY, y));
+
+          return {
+            ...o,
+            page,
+            xPct: x,
+            yPct: y,
+          };
+        })
+      );
+    };
 
     const alignLeft = () => {
       if (readonly) return;
       const items = selectedInPage();
       if (items.length < 2) return;
+      pushUndoSnapshot();
       const minL = Math.min(...items.map(o => toPx(o).x));
       items.forEach(o => {
         const r = toPx(o);
@@ -972,6 +1225,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       if (readonly) return;
       const items = selectedInPage();
       if (items.length < 2) return;
+      pushUndoSnapshot();
       const maxR = Math.max(
         ...items.map(o => {
           const r = toPx(o);
@@ -988,6 +1242,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       if (readonly) return;
       const items = selectedInPage();
       if (items.length < 2) return;
+      pushUndoSnapshot();
       const minL = Math.min(...items.map(o => toPx(o).x));
       const maxR = Math.max(
         ...items.map(o => {
@@ -1006,6 +1261,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       if (readonly) return;
       const items = selectedInPage();
       if (items.length < 2) return;
+      pushUndoSnapshot();
       const minT = Math.min(...items.map(o => toPx(o).y));
       items.forEach(o => {
         const r = toPx(o);
@@ -1017,6 +1273,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       if (readonly) return;
       const items = selectedInPage();
       if (items.length < 2) return;
+      pushUndoSnapshot();
       const maxB = Math.max(
         ...items.map(o => {
           const r = toPx(o);
@@ -1033,6 +1290,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       if (readonly) return;
       const items = selectedInPage();
       if (items.length < 2) return;
+      pushUndoSnapshot();
       const minT = Math.min(...items.map(o => toPx(o).y));
       const maxB = Math.max(
         ...items.map(o => {
@@ -1051,6 +1309,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       if (readonly) return;
       const items = selectedInPage();
       if (items.length < 3) return;
+      pushUndoSnapshot();
       const sorted = [...items].sort(
         (a, b) => toPx(a).x + toPx(a).w / 2 - (toPx(b).x + toPx(b).w / 2)
       );
@@ -1070,6 +1329,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       if (readonly) return;
       const items = selectedInPage();
       if (items.length < 3) return;
+      pushUndoSnapshot();
       const sorted = [...items].sort(
         (a, b) => toPx(a).y + toPx(a).h / 2 - (toPx(b).y + toPx(b).h / 2)
       );
@@ -1090,6 +1350,8 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         o => o.page === currentPage && selected.includes(o.uid)
       );
       if (items.length === 0) return;
+
+      pushUndoSnapshot();
 
       const minPx = 12;
       const minPctW = minPx / fit.drawW;
@@ -1134,7 +1396,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       );
     };
 
-    // 문서키 변경 (에디터용)
+    // 문서키 변경
     const changeDocKey = () => {
       const key = prompt('문서키(4~5자리 영숫자):', docKey) || docKey;
       const v = (key.match(/[A-Za-z0-9]+/g)?.join('') || docKey).slice(0, 5);
@@ -1150,7 +1412,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     };
 
     // =================================================================
-    //  페이지 이동 (에디터/뷰어 공통) — 뷰어는 논리페이지 길이 기준
+    //  페이지 이동
     // =================================================================
     const getTotalPagesInternal = () =>
       readonly && Array.isArray(logicalPages) && logicalPages.length > 0
@@ -1176,13 +1438,14 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     });
 
     // =================================================================
-    //  외부 ref 로 메서드 노출
+    //  외부 ref 메서드
     // =================================================================
     useImperativeHandle(ref, () => ({
       loadPdfFile: (f: File) => {
         setFile(f);
         setOverlays([]);
         setSelected([]);
+        clearHistory();
       },
       restoreFromJson,
       downloadJson,
@@ -1201,6 +1464,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       distributeVertically,
       resizeSelectedPlus: () => resizeSelected(1.1),
       resizeSelectedMinus: () => resizeSelected(0.9),
+      shiftBelowAndNext,
       goPrevPage,
       goNextPage,
       goToPage,
@@ -1208,10 +1472,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     }));
 
     // =================================================================
-    //  렌더링 시 공통 스타일 / 컨텐츠
+    //  렌더
     // =================================================================
     const renderOverlayContent = (ov: OverlayItem) => {
-      // ===== 뷰어 모드 : 실제 입력 컨트롤 =====
       if (readonly) {
         switch (ov.type) {
           case 'textbox':
@@ -1222,7 +1485,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                   const el = e.currentTarget as HTMLTextAreaElement;
                   const prev = ov.value ?? '';
                   const next = el.value;
-                  // ✅ 영역을 벗어나면 이전 값으로 롤백 (스크롤도 안 생김)
                   if (el.scrollHeight > el.clientHeight) {
                     el.value = prev;
                     return;
@@ -1244,7 +1506,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                 }}
               />
             );
-
           case 'checkbox': {
             const checked = (ov.value || '').toLowerCase() === 'y';
             return (
@@ -1256,7 +1517,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               />
             );
           }
-
           case 'circleslash':
             return (
               <button
@@ -1267,7 +1527,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                 {ov.value || '공란'}
               </button>
             );
-
           case 'calendar':
             return (
               <input
@@ -1282,7 +1541,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                 }}
               />
             );
-
           case 'signature':
             return (
               <div
@@ -1322,13 +1580,11 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                 </button>
               </div>
             );
-
           default:
             return <div />;
         }
       }
 
-      // ===== 에디터 모드 : 위치 편집용 더미 뷰 =====
       const base: React.CSSProperties = {
         width: '100%',
         height: '100%',
@@ -1415,7 +1671,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               }}
             />
 
-            {/* 편집/입력 공통 inner 레이어: 페이지 내부 사각형 */}
             <div
               ref={innerRef}
               style={{
@@ -1429,14 +1684,12 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               onMouseMove={onInnerMouseMove}
               onMouseUp={onInnerMouseUp}
             >
-              {/* === 오버레이 (에디터: Rnd / 뷰어: 고정 + 입력) === */}
               {isOverlayVisible &&
                 overlays
                   .filter(o => o.page === currentPage)
                   .map(ov => {
                     const r = toPx(ov);
 
-                    // ----- 뷰어 모드 : 위치 고정 + 입력 가능 -----
                     if (readonly) {
                       return (
                         <div
@@ -1447,7 +1700,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                             top: r.y,
                             width: r.w,
                             height: r.h,
-                            pointerEvents: 'auto', // 입력 가능
+                            pointerEvents: 'auto',
                           }}
                         >
                           {renderOverlayContent(ov)}
@@ -1455,7 +1708,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                       );
                     }
 
-                    // ----- 에디터 모드 : Rnd 로 위치/크기 편집 -----
                     const isSel = selected.includes(ov.uid);
                     return (
                       <Rnd
@@ -1507,7 +1759,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                     );
                   })}
 
-              {/* === 뷰어 전용 : 가상 페이지 attachments (텍스트/이미지/동영상) === */}
               {readonly &&
                 logicalPages &&
                 logicalPages.length > 0 &&
@@ -1584,7 +1835,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                             </div>
                           );
                         }
-                        // text attachment
                         return (
                           <div
                             key={`att-text-${idx}`}
@@ -1609,7 +1859,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                   );
                 })()}
 
-              {/* 편집 모드에서만 나오는 드래그 선택 박스 */}
               {isOverlayVisible && !readonly && isMarquee && (
                 <div
                   style={{
@@ -1626,7 +1875,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               )}
             </div>
 
-            {/* 페이지 표시 */}
             <div
               style={{
                 position: 'absolute',
