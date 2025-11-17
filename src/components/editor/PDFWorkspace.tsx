@@ -179,7 +179,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       if (undoStack.current.length > MAX_HISTORY) {
         undoStack.current.shift();
       }
-      // 새 작업이 들어오면 redo 스택은 비운다
       redoStack.current = [];
     };
 
@@ -297,7 +296,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       const items = selectedInPage();
       if (items.length === 0) return;
 
-      // 기준 y: 선택된 것들 중 가장 위
       const anchorY = Math.min(...items.map(o => o.yPct));
       const totalPages = getTotalPagesInternal();
 
@@ -309,12 +307,10 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
           if (!isOnCurrentAndBelow && !isOnLaterPage) return o;
 
-          // X 이동
           let x = o.xPct + deltaXPct;
           const maxX = 1 - o.wPct;
           x = Math.max(0, Math.min(maxX, x));
 
-          // Y 이동 + 페이지 이동
           let y = o.yPct + deltaYPct;
           let page = o.page;
 
@@ -941,6 +937,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
       dragUndoSnapshotRef.current = overlays.map(o => ({ ...o }));
 
+      // Ctrl(또는 Cmd) + 드래그면 항상 전체 이동 모드
       const isCascade =
         (e as MouseEvent)?.ctrlKey || (e as MouseEvent)?.metaKey || false;
 
@@ -963,7 +960,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       const dx = d.x - st.startAnchorPx.x;
       const dy = d.y - st.startAnchorPx.y;
 
-      // Ctrl 드래그: 선택 + 아래줄 + 이후 페이지 전체 이동
+      // 이미 cascade=true 이면 계속 전체 이동
       if (st.cascade) {
         const deltaDx = dx - st.lastDx;
         const deltaDy = dy - st.lastDy;
@@ -975,12 +972,14 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         const deltaXPct = fit.drawW > 0 ? deltaDx / fit.drawW : 0;
         const deltaYPct = fit.drawH > 0 ? deltaDy / fit.drawH : 0;
 
-        setOverlays(prev => prev); // React에게 상태 변경 트리거
         shiftBelowAndNext(deltaXPct, deltaYPct);
         return;
       }
 
-      // 일반 드래그: 현재 페이지 선택된 것들만 이동
+      // (옵션) 드래그 도중에 Ctrl을 누르면 그때부터 전체 이동으로 전환하고 싶으면
+      // 여기서 체크할 수도 있음. (원하면 추후 추가)
+
+      // 일반 드래그: 현재 페이지에서 선택된 것만 이동
       const sel = selected.includes(uid) ? selected : [uid];
 
       setOverlays(prev =>
@@ -1031,28 +1030,31 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     useEffect(() => {
       if (readonly) return;
       const onKey = (e: KeyboardEvent) => {
-        const mod = e.ctrlKey || e.metaKey;
+        const hasCtrl = e.ctrlKey || e.metaKey;
+        const hasShift = e.shiftKey;
+        const hasAlt = e.altKey;
+
         const inPage = overlays.filter(o => o.page === currentPage);
 
-        // Undo / Redo
-        if (mod && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        // ----- Undo / Redo -----
+        if (hasCtrl && !hasShift && e.key.toLowerCase() === 'z') {
           undo();
           e.preventDefault();
           return;
         }
-        if (mod && e.shiftKey && e.key.toLowerCase() === 'z') {
+        if (hasCtrl && hasShift && e.key.toLowerCase() === 'z') {
           redo();
           e.preventDefault();
           return;
         }
-        if (mod && e.key.toLowerCase() === 'y') {
+        if (hasCtrl && e.key.toLowerCase() === 'y') {
           redo();
           e.preventDefault();
           return;
         }
 
-        // Copy / Paste / Duplicate / Select All / Delete
-        if (mod && e.key.toLowerCase() === 'c') {
+        // ----- Copy / Paste / Duplicate / Select All / Delete -----
+        if (hasCtrl && e.key.toLowerCase() === 'c') {
           clipboardRef.current = inPage
             .filter(o => selected.includes(o.uid))
             .map(o => ({ ...o }));
@@ -1060,7 +1062,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           return;
         }
 
-        if (mod && e.key.toLowerCase() === 'v') {
+        if (hasCtrl && e.key.toLowerCase() === 'v') {
           const src = clipboardRef.current || [];
           if (src.length === 0) return;
           pushUndoSnapshot();
@@ -1087,7 +1089,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           return;
         }
 
-        if (mod && e.key.toLowerCase() === 'd') {
+        if (hasCtrl && e.key.toLowerCase() === 'd') {
           const src = inPage.filter(o => selected.includes(o.uid));
           if (src.length === 0) return;
           pushUndoSnapshot();
@@ -1114,7 +1116,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           return;
         }
 
-        if (mod && e.key.toLowerCase() === 'a') {
+        if (hasCtrl && e.key.toLowerCase() === 'a') {
           setSelected(inPage.map(o => o.uid));
           e.preventDefault();
           return;
@@ -1129,114 +1131,101 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           return;
         }
 
-        // (1) 페이지 안 선택된 것만 이동: 방향키 (mod 없이)
-        if (!mod) {
-          const baseStep = 0.005; // 기본
-          const fineFactor = 0.25; // Shift 눌렀을 때 더 세밀
-          const step = e.shiftKey ? baseStep * fineFactor : baseStep;
+        // ===== 방향키 이동 로직 =====
+        const isArrowKey =
+          e.key === 'ArrowUp' ||
+          e.key === 'ArrowDown' ||
+          e.key === 'ArrowLeft' ||
+          e.key === 'ArrowRight';
 
-          if (
-            e.key === 'ArrowUp' ||
-            e.key === 'ArrowDown' ||
-            e.key === 'ArrowLeft' ||
-            e.key === 'ArrowRight'
-          ) {
-            const hasSelectedInPage = overlays.some(
-              o => o.page === currentPage && selected.includes(o.uid)
-            );
-            if (!hasSelectedInPage) return;
+        if (!isArrowKey) return;
 
-            pushUndoSnapshot();
+        const hasSelectedInPage = overlays.some(
+          o => o.page === currentPage && selected.includes(o.uid)
+        );
+        if (!hasSelectedInPage) return;
 
-            setOverlays(prev =>
-              prev.map(o => {
-                if (o.page !== currentPage || !selected.includes(o.uid)) {
-                  return o;
-                }
+        // ---------------------------------
+        // 1) Ctrl 없음 → 현재 페이지 선택된 것만 이동
+        //    - 기본: baseStep
+        //    - Shift: 더 미세 (baseStep * 0.25)
+        //    - Alt: 아주 미세 (altStep)
+        // ---------------------------------
+        if (!hasCtrl) {
+          const baseStep = 0.005;
+          const altStep = 0.001; // Alt: 더 미세
+          let step = baseStep;
 
-                let x = o.xPct;
-                let y = o.yPct;
-
-                if (e.key === 'ArrowLeft') x -= step;
-                if (e.key === 'ArrowRight') x += step;
-                if (e.key === 'ArrowUp') y -= step;
-                if (e.key === 'ArrowDown') y += step;
-
-                const maxX = 1 - o.wPct;
-                const maxY = 1 - o.hPct;
-                x = Math.max(0, Math.min(maxX, x));
-                y = Math.max(0, Math.min(maxY, y));
-
-                return {
-                  ...o,
-                  xPct: x,
-                  yPct: y,
-                };
-              })
-            );
-
-            e.preventDefault();
-            return;
+          if (hasAlt && hasShift) {
+            // Alt + Shift 둘 다 → 제일 미세
+            step = altStep * 0.5;
+          } else if (hasAlt) {
+            step = altStep;
+          } else if (hasShift) {
+            step = baseStep * 0.25;
           }
+
+          pushUndoSnapshot();
+
+          setOverlays(prev =>
+            prev.map(o => {
+              if (o.page !== currentPage || !selected.includes(o.uid)) {
+                return o;
+              }
+
+              let x = o.xPct;
+              let y = o.yPct;
+
+              if (e.key === 'ArrowLeft') x -= step;
+              if (e.key === 'ArrowRight') x += step;
+              if (e.key === 'ArrowUp') y -= step;
+              if (e.key === 'ArrowDown') y += step;
+
+              const maxX = 1 - o.wPct;
+              const maxY = 1 - o.hPct;
+              x = Math.max(0, Math.min(maxX, x));
+              y = Math.max(0, Math.min(maxY, y));
+
+              return {
+                ...o,
+                xPct: x,
+                yPct: y,
+              };
+            })
+          );
+
+          e.preventDefault();
+          return;
         }
 
-        // (2) 전체 이동: Ctrl + 방향키 (굵게)
+        // ---------------------------------
+        // 2) Ctrl 있음 → 선택 + 아래줄 + 이후 페이지 전체 이동
+        //    - Ctrl + 화살표: coarseStep
+        //    - Ctrl + Shift + 화살표: mediumStep
+        //    - Ctrl + Shift + Alt + 화살표: ultraFineStep (요청하신 부분)
+        // ---------------------------------
         const coarseStep = 0.02;
-        const fineStep = 0.005;
+        const mediumStep = 0.005;
+        const ultraFineStep = 0.001;
 
-        if (mod && !e.shiftKey) {
-          if (e.key === 'ArrowDown') {
-            pushUndoSnapshot();
-            shiftBelowAndNext(0, coarseStep);
-            e.preventDefault();
-            return;
-          }
-          if (e.key === 'ArrowUp') {
-            pushUndoSnapshot();
-            shiftBelowAndNext(0, -coarseStep);
-            e.preventDefault();
-            return;
-          }
-          if (e.key === 'ArrowRight') {
-            pushUndoSnapshot();
-            shiftBelowAndNext(coarseStep, 0);
-            e.preventDefault();
-            return;
-          }
-          if (e.key === 'ArrowLeft') {
-            pushUndoSnapshot();
-            shiftBelowAndNext(-coarseStep, 0);
-            e.preventDefault();
-            return;
-          }
+        let globalStep = coarseStep;
+        if (hasShift && hasAlt) {
+          globalStep = ultraFineStep;
+        } else if (hasShift) {
+          globalStep = mediumStep;
         }
 
-        // (3) 전체 이동: Ctrl + Shift + 방향키 (미세)
-        if (mod && e.shiftKey) {
-          if (e.key === 'ArrowDown') {
-            pushUndoSnapshot();
-            shiftBelowAndNext(0, fineStep);
-            e.preventDefault();
-            return;
-          }
-          if (e.key === 'ArrowUp') {
-            pushUndoSnapshot();
-            shiftBelowAndNext(0, -fineStep);
-            e.preventDefault();
-            return;
-          }
-          if (e.key === 'ArrowRight') {
-            pushUndoSnapshot();
-            shiftBelowAndNext(fineStep, 0);
-            e.preventDefault();
-            return;
-          }
-          if (e.key === 'ArrowLeft') {
-            pushUndoSnapshot();
-            shiftBelowAndNext(-fineStep, 0);
-            e.preventDefault();
-            return;
-          }
+        let dx = 0;
+        let dy = 0;
+        if (e.key === 'ArrowDown') dy = globalStep;
+        if (e.key === 'ArrowUp') dy = -globalStep;
+        if (e.key === 'ArrowRight') dx = globalStep;
+        if (e.key === 'ArrowLeft') dx = -globalStep;
+
+        if (dx !== 0 || dy !== 0) {
+          pushUndoSnapshot();
+          shiftBelowAndNext(dx, dy);
+          e.preventDefault();
         }
       };
       window.addEventListener('keydown', onKey);
@@ -1396,7 +1385,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
       pushUndoSnapshot();
 
-      const minPx = 18; // 너무 작으면 드래그 힘들어서 살짝 키움
+      const minPx = 18;
       const minPctW = minPx / fit.drawW;
       const minPctH = minPx / fit.drawH;
 
