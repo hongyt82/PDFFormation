@@ -1,3 +1,4 @@
+// src/pages/EditorPage.tsx
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { BaseLayout } from '../components/layout/BaseLayout';
 import { EditorHeader } from '../components/editor/EditorHeader';
@@ -194,6 +195,10 @@ export function EditorPage() {
     wsRef.current?.clearAll();
   }, []);
 
+  const handleAutoDetectGlyphCheckboxes = useCallback(() => {
+    wsRef.current?.autoDetectGlyphCheckboxes?.();
+  }, []);
+
   // ===== 페이지 이동 (Footer → PDFWorkspace) =====
   const handlePrevPage = useCallback(() => {
     wsRef.current?.goPrevPage();
@@ -229,6 +234,7 @@ export function EditorPage() {
             console.log('📄 [EditorPage] importPdf from header', file.name);
             wsRef.current?.loadPdfFile(file);
           }}
+          // 정렬/간격/크기/초기화
           onAlignLeft={handleAlignLeft}
           onAlignHCenter={handleAlignHCenter}
           onAlignRight={handleAlignRight}
@@ -241,6 +247,8 @@ export function EditorPage() {
           onResizeMinus={handleResizeMinus}
           onClearPage={handleClearPage}
           onClearAll={handleClearAll}
+          // 자동 체크박스 감지 (새 기능)
+          onAutoDetectGlyphCheckboxes={handleAutoDetectGlyphCheckboxes}
         />
       </div>
 

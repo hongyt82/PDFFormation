@@ -56,6 +56,9 @@ interface EditorHeaderProps {
   onResizeMinus?: () => void;
   onClearPage?: () => void;
   onClearAll?: () => void;
+
+  // □ 글리프 기반 자동 체크박스 배치
+  onAutoDetectGlyphCheckboxes?: () => void; // 추가
 }
 
 export function EditorHeader({
@@ -82,6 +85,7 @@ export function EditorHeader({
   onResizeMinus,
   onClearPage,
   onClearAll,
+  onAutoDetectGlyphCheckboxes, // ✅ 추가
 }: EditorHeaderProps) {
   // PDF 한 번이라도 불러와야 JSON 관련 버튼/기능 활성화
   const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
@@ -281,6 +285,18 @@ export function EditorHeader({
             }
           >
             JSON 다른이름 저장
+          </Button>
+
+          {/* ✅ 체크박스 자동 배치 버튼 */}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-3 py-1 text-xs rounded-lg bg-emerald-500/70 hover:bg-emerald-500/80 disabled:opacity-40"
+            disabled={!hasPdfLoaded || totalPages === 0}
+            onClick={() => onAutoDetectGlyphCheckboxes?.()}
+            title="현재 PDF 에서 '□' 글자를 찾아 체크박스를 자동 배치합니다"
+          >
+            □ 자동 배치
           </Button>
         </div>
 
