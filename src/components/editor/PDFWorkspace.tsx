@@ -97,8 +97,8 @@ export interface PDFWorkspaceHandle {
   alignTop: () => void;
   alignVCenter: () => void;
   alignBottom: () => void;
-  // distributeHorizontally: () => void;
-  // distributeVertically: () => void;
+  distributeHorizontally: () => void;
+  distributeVertically: () => void;
 
   resizeSelectedPlus: () => void;
   resizeSelectedMinus: () => void;
@@ -730,9 +730,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         OverlayType,
         { wPct: number; hPct: number; value: string }
       > = {
-        circleslash: { wPct: 0.06, hPct: 0.06, value: '' },
+        circleslash: { wPct: 0.04, hPct: 0.04, value: '' },
         textbox: { wPct: 0.32, hPct: 0.12, value: '' },
-        checkbox: { wPct: 0.06, hPct: 0.06, value: 'n' },
+        checkbox: { wPct: 0.02, hPct: 0.02, value: 'n' },
         calendar: { wPct: 0.26, hPct: 0.09, value: '' },
         signature: { wPct: 0.18, hPct: 0.1, value: '' },
       };
@@ -1405,6 +1405,46 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       });
     };
 
+    const distributeHorizontally = () => {
+      if (readonly) return;
+      const items = selectedInPage();
+      if (items.length < 3) return;
+      pushUndoSnapshot();
+      const sorted = [...items].sort(
+        (a, b) => toPx(a).x + toPx(a).w / 2 - (toPx(b).x + toPx(b).w / 2)
+      );
+      const centers = sorted.map(o => toPx(o).x + toPx(o).w / 2);
+      const minC = centers[0];
+      const maxC = centers[centers.length - 1];
+      const step = (maxC - minC) / (centers.length - 1);
+      sorted.forEach((o, i) => {
+        if (i === 0 || i === sorted.length - 1) return;
+        const r = toPx(o);
+        const cx = minC + step * i;
+        applyPos(o.uid, cx - r.w / 2, r.y);
+      });
+    };
+
+    const distributeVertically = () => {
+      if (readonly) return;
+      const items = selectedInPage();
+      if (items.length < 3) return;
+      pushUndoSnapshot();
+      const sorted = [...items].sort(
+        (a, b) => toPx(a).y + toPx(a).h / 2 - (toPx(b).y + toPx(b).h / 2)
+      );
+      const centers = sorted.map(o => toPx(o).y + toPx(o).h / 2);
+      const minC = centers[0];
+      const maxC = centers[centers.length - 1];
+      const step = (maxC - minC) / (centers.length - 1);
+      sorted.forEach((o, i) => {
+        if (i === 0 || i === sorted.length - 1) return;
+        const r = toPx(o);
+        const cy = minC + step * i;
+        applyPos(o.uid, r.x, cy - r.h / 2);
+      });
+    };
+
     const alignVCenter = () => {
       if (readonly) return;
       const items = selectedInPage();
@@ -1544,8 +1584,8 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       alignTop,
       alignVCenter,
       alignBottom,
-      // distributeHorizontally,
-      // distributeVertically,
+      distributeHorizontally,
+      distributeVertically,
       resizeSelectedPlus: () => resizeSelected(1.1),
       resizeSelectedMinus: () => resizeSelected(0.9),
       shiftBelowAndNext,
@@ -1602,16 +1642,38 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               />
             );
           }
-          case 'circleslash':
+          case 'circleslash': {
+            // 값에 따라 폰트 크기 다르게 설정
+            const v = ov.value || '공란';
+            let size = '160%';
+            // 원형 문자들 → 더 크게 보이게
+            if (v === '◯' || v === '⌀') size = '200%';
+            // 문자열(공란, N/A) → 조금 작게
+            if (v === '공란' || v === 'N/A') size = '130%';
             return (
               <button
                 onClick={() => cycleCircle(ov.uid)}
                 title="'', ◯, ⌀, N/A 순환"
-                style={{ padding: '2px 6px', fontSize: 12, color: '#333' }}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: 0,
+                  margin: 0,
+                  border: 'none',
+                  background: 'transparent',
+                  cursor: 'pointer',
+                  lineHeight: 1,
+                  whiteSpace: 'nowrap',
+                  fontSize: size,   // ← 자동 크기 조절 핵심
+                }}
               >
-                {ov.value || '공란'}
+                {v}
               </button>
             );
+          }
           case 'calendar':
             return (
               <input
