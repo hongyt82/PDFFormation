@@ -369,7 +369,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
       const SIZE_SCALE = 1.2;
       const GLOBAL_X_OFFSET = -0.004;
-      const GLOBAL_Y_OFFSET = -0.001;
+      const GLOBAL_Y_OFFSET = -0.0017;
 
       setOverlays(prev => {
         const next = [...prev];
