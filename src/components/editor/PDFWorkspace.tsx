@@ -1667,7 +1667,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                   cursor: 'pointer',
                   lineHeight: 1,
                   whiteSpace: 'nowrap',
-                  fontSize: size,   // ← 자동 크기 조절 핵심
+                  fontSize: size, // ← 자동 크기 조절 핵심
                 }}
               >
                 {v}
