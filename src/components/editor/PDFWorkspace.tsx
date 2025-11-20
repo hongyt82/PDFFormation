@@ -13,6 +13,7 @@ import { Rnd } from 'react-rnd';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import { saveAs } from 'file-saver';
 import { detectGlyphBoxesInPdf } from '../../lib/pdfGlyphBoxDetector';
+import { BASE_PAGE_WIDTH, BASE_PAGE_HEIGHT } from '../../constants/pageSize';
 
 // ===== Types =====
 export type OverlayType =
@@ -37,8 +38,8 @@ export interface OverlayItem {
 type RenderTaskType = { promise: Promise<unknown>; cancel: () => void };
 
 // 🔹 고정 기본 사이즈 (V1 기준 비율과 호환)
-const FIXED_W = 720;
-const FIXED_H = 1020;
+const FIXED_W = BASE_PAGE_WIDTH;
+const FIXED_H = BASE_PAGE_HEIGHT;
 
 const isSquareType = (t: OverlayType) =>
   t === 'checkbox' || t === 'circleslash';
@@ -356,8 +357,10 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
       const boxes = await detectGlyphBoxesInPdf(pdfDoc, {
         targetChars: ['□', '☐'],
-        inflatePx: 1,
+        inflatePx: 2,
         minGlyphHeightPx: 6,
+        baseWidth: FIXED_W,
+        baseHeight: FIXED_H,
       });
 
       if (boxes.length === 0) {
@@ -366,10 +369,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       }
 
       pushUndoSnapshot();
-
-      const SIZE_SCALE = 1.2;
-      const GLOBAL_X_OFFSET = -0.004;
-      const GLOBAL_Y_OFFSET = -0.0017;
 
       setOverlays(prev => {
         const next = [...prev];
@@ -385,17 +384,32 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           );
           if (exists) continue;
 
-          const newW = b.wPct * SIZE_SCALE;
-          const newH = b.hPct * SIZE_SCALE;
-
+          // 기본 크기
+          const newW = b.wPct;
+          const newH = b.hPct;
           const cx = b.xPct + b.wPct / 2;
           const cy = b.yPct + b.hPct / 2;
 
-          let x = cx - newW / 2 + GLOBAL_X_OFFSET;
-          let y = cy - newH / 2 + GLOBAL_Y_OFFSET;
+          // ========================
+          //  ⭐ small box 보정 추가
+          // ========================
+          let adjX = 0;
+          let adjY = 0;
+
+          if (b.hPct < 0.015) {
+            // 작은 박스인 경우 → 더 왼쪽/위로 보정
+            adjX = -0.003;
+            adjY = -0.0035;
+          }
+          // 큰 박스는 adjX/adjY = 0 → 그대로 위치
+
+          // 적용
+          let x = cx - newW / 2 + adjX;
+          let y = cy - newH / 2 + adjY;
 
           const maxX = 1 - newW;
           const maxY = 1 - newH;
+
           x = Math.max(0, Math.min(maxX, x));
           y = Math.max(0, Math.min(maxY, y));
 
@@ -415,6 +429,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         return next;
       });
     };
+
 
     // =================================================================
     //  PDF 로드 1) 에디터 : File 기준
@@ -437,10 +452,10 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           const loadingTask = (pdfjsLib as any).getDocument(
             withCMap
               ? {
-                  data: arrayBuffer,
-                  cMapUrl: '/pdfjs/cmaps/',
-                  cMapPacked: true,
-                }
+                data: arrayBuffer,
+                cMapUrl: '/pdfjs/cmaps/',
+                cMapPacked: true,
+              }
               : { data: arrayBuffer }
           );
           const doc: PDFDocumentProxy = await loadingTask.promise;
@@ -479,10 +494,10 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             const loadingTask = (pdfjsLib as any).getDocument(
               withCMap
                 ? {
-                    data: arrayBuffer,
-                    cMapUrl: '/pdfjs/cmaps/',
-                    cMapPacked: true,
-                  }
+                  data: arrayBuffer,
+                  cMapUrl: '/pdfjs/cmaps/',
+                  cMapPacked: true,
+                }
                 : { data: arrayBuffer }
             );
             const doc: PDFDocumentProxy = await loadingTask.promise;
@@ -549,9 +564,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           typeof (lp as any).pdfPageNo === 'number' &&
           (lp as any).pdfPageNo > 0
             ? Math.min(
-                Math.max(1, (lp as any).pdfPageNo as number),
-                pdfDoc.numPages
-              )
+              Math.max(1, (lp as any).pdfPageNo as number),
+              pdfDoc.numPages
+            )
             : null;
 
         const isVirtual = hasLogical && !mappedNo;
@@ -1495,7 +1510,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
       pushUndoSnapshot();
 
-      const minPx = 18;
+      const minPx = 14;
 
       setOverlays(prev =>
         prev.map(o => {
@@ -1772,7 +1787,19 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             </div>
           );
         case 'checkbox':
-          return <div style={base}>□</div>;
+          return (
+            <input
+              type="checkbox"
+              disabled
+              style={{
+                width: '90%',
+                height: '90%',
+                margin: 0,
+                padding: 0,
+                boxSizing: 'border-box',
+              }}
+            />
+          );
         case 'circleslash':
           return (
             <div style={{ ...base, padding: 0 }}>
@@ -1891,12 +1918,12 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                         bounds="parent"
                         scale={scale}
                         lockAspectRatio={isSquareType(ov.type) ? 1 : undefined}
-                        minWidth={isSquareType(ov.type) ? 24 : 20}
+                        minWidth={isSquareType(ov.type) ? 14 : 20}
                         minHeight={
                           ov.type === 'textbox'
                             ? 28
                             : isSquareType(ov.type)
-                              ? 24
+                              ? 14
                               : 20
                         }
                         enableResizing={{

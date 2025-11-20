@@ -9,8 +9,9 @@ import {
 } from '../components/editor/PDFWorkspace';
 import { PDF_BOUNDARY } from '../lib/boundaryUtils';
 import type { TemplateDoc, OverlayItem } from '../types';
+import { BASE_PAGE_WIDTH } from '../constants/pageSize';
 
-const BASE_W = 720;
+const BASE_W = BASE_PAGE_WIDTH;
 const BASE_H = Math.round((PDF_BOUNDARY.height / PDF_BOUNDARY.width) * BASE_W);
 
 export function ViewerPage() {
