@@ -779,17 +779,40 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     // =================================================================
     const buildJson = () => {
       if (!pdfDoc) return null;
+
+      // 날짜 문자열 포맷 (기존 creationDate 만드는 방식 그대로 재사용)
+      const now = new Date();
+      const z = (n: number) => String(n).padStart(2, '0');
+      const nowStr = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(
+        now.getDate()
+      )} ${z(now.getHours())}:${z(now.getMinutes())}:${z(now.getSeconds())}`;
+
+      const createDate = meta.creationDate || nowStr;
+
       const out: any = {
-        creationDate: meta.creationDate,
-        user: meta.user,
-        department: meta.department,
-        pdfInfo: {
-          totalPages: numPages,
-          canvasWidth: FIXED_W,
-          canvasHeight: FIXED_H,
+        // 상단 공통 메타
+        createDate, // 원장 가져와서 시작한 날짜
+        updateDate: nowStr, // 최종 서식 저장 시점
+        startDate: '0000-00-00 00:00:00', // 템플릿 검수 시작 (우리 쪽에선 기본값)
+        endDate: '0000-00-00 00:00:00', // 템플릿 검수 완료 (우리 쪽에선 기본값)
+        logVersion: 0, // 수정 버전 (우선 0으로 고정)
+
+        // 문서 정보 (에디터에서는 일단 기본값 / 빈값)
+        doc: {
+          id: '', // 문서 id (추후 서버/모바일에서 세팅)
+          publishId: '', // 문서 사용 id
+          name: '', // 예: "주기-2345A" / "정기-2345A"
+          doc_type: '', // "주기" or "정기" 등
         },
+
+        // 부서 (기존 meta.department 그대로 사용)
+        department: meta.department || '경영팀',
+
+        // 페이지 리스트
         pages: [] as any[],
       };
+
+      // 페이지별 컴포넌트
       for (let p = 1; p <= numPages; p++) {
         const items = overlays.filter(o => o.page === p);
         const PB = pageBoxByPage[p] || { w: FIXED_W, h: FIXED_H };
