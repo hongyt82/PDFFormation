@@ -1,4 +1,5 @@
-import { ZoomIn, ZoomOut, RotateCw, Download, Search } from 'lucide-react';
+// import { ZoomIn, ZoomOut, RotateCw, Download, Search } from 'lucide-react';
+import { ZoomIn, ZoomOut } from 'lucide-react';
 import { Button } from '../ui/button.tsx';
 import { useState } from 'react';
 
@@ -11,17 +12,23 @@ interface ViewerHeaderProps {
   zoomLevel?: number;
   onPickPdf?: (file: File) => void;
   onPickJson?: (file: File) => void;
+
+  // 🔹 v1 과 같은 기능용
+  onSaveJsonWithValues?: () => void;
+  onSavePdf?: () => void;
 }
 
 export function ViewerHeader({
   onZoomIn,
   onZoomOut,
-  onRotate,
-  onDownload,
-  onSearch,
+  // onRotate,
+  // onDownload,
+  // onSearch,
   zoomLevel = 100,
   onPickPdf,
   onPickJson,
+  onSaveJsonWithValues,
+  onSavePdf,
 }: ViewerHeaderProps) {
   const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
 
@@ -88,8 +95,9 @@ export function ViewerHeader({
         </Button>
       </div>
 
-      {/* 오른쪽 - 뷰어 제어 */}
+      {/* 오른쪽 - 뷰어 제어 + 저장 */}
       <div className="viewer-controls flex items-center space-x-2 bg-white/10 px-4 py-2 rounded-lg">
+        {/* 줌 컨트롤 */}
         <Button onClick={onZoomOut} variant="ghost" size="sm" title="축소">
           <ZoomOut className="h-4 w-4" />
         </Button>
@@ -99,8 +107,11 @@ export function ViewerHeader({
         <Button onClick={onZoomIn} variant="ghost" size="sm" title="확대">
           <ZoomIn className="h-4 w-4" />
         </Button>
+
         <div className="w-px h-6 bg-white/20 mx-2" />
-        <Button onClick={onRotate} variant="ghost" size="sm" title="회전">
+
+        {/* 기타 컨트롤 */}
+        {/* <Button onClick={onRotate} variant="ghost" size="sm" title="회전">
           <RotateCw className="h-4 w-4" />
         </Button>
         <Button onClick={onSearch} variant="ghost" size="sm" title="검색">
@@ -108,6 +119,39 @@ export function ViewerHeader({
         </Button>
         <Button onClick={onDownload} variant="ghost" size="sm" title="다운로드">
           <Download className="h-4 w-4" />
+        </Button>*/}
+
+        {/* 구분선 */}
+        <div className="w-px h-6 bg-white/20 mx-2" />
+
+        {/* v1 스타일: 값 JSON / PDF 저장 */}
+        <Button
+          onClick={onSaveJsonWithValues}
+          variant="ghost"
+          size="sm"
+          className={`text-xs px-3 py-1 rounded-lg ${
+            hasPdfLoaded
+              ? 'bg-white/20 hover:bg-white/30'
+              : 'bg-white/10 opacity-40 cursor-not-allowed'
+          }`}
+          disabled={!hasPdfLoaded}
+          title="현재 값 포함 JSON 저장"
+        >
+          값 JSON
+        </Button>
+        <Button
+          onClick={onSavePdf}
+          variant="ghost"
+          size="sm"
+          className={`text-xs px-3 py-1 rounded-lg ${
+            hasPdfLoaded
+              ? 'bg-white/20 hover:bg-white/30'
+              : 'bg-white/10 opacity-40 cursor-not-allowed'
+          }`}
+          disabled={!hasPdfLoaded}
+          title="서식화된 PDF 저장"
+        >
+          PDF 저장
         </Button>
       </div>
     </div>

@@ -11,6 +11,8 @@ import {
   Type,
   ChevronDown,
   ChevronUp,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { useState } from 'react';
 import { MENU_LABELS } from '../../constants/mainmenu';
@@ -58,7 +60,12 @@ interface EditorHeaderProps {
   onClearAll?: () => void;
 
   // □ 글리프 기반 자동 체크박스 배치
-  onAutoDetectGlyphCheckboxes?: () => void; // 추가
+  onAutoDetectGlyphCheckboxes?: () => void;
+
+  // 🔍 줌 컨트롤
+  zoomLevel?: number; // 예: 100 (%)
+  onZoomIn?: () => void;
+  onZoomOut?: () => void;
 }
 
 export function EditorHeader({
@@ -85,7 +92,10 @@ export function EditorHeader({
   onResizeMinus,
   onClearPage,
   onClearAll,
-  onAutoDetectGlyphCheckboxes, // ✅ 추가
+  onAutoDetectGlyphCheckboxes,
+  zoomLevel = 100,
+  onZoomIn,
+  onZoomOut,
 }: EditorHeaderProps) {
   // PDF 한 번이라도 불러와야 JSON 관련 버튼/기능 활성화
   const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
@@ -222,7 +232,7 @@ export function EditorHeader({
         text-white shadow-md
       "
     >
-      {/* ===== 1줄: 파일 / 상태 / 고급도구 토글 ===== */}
+      {/* ===== 1줄: 파일 / 상태 / 줌 / 고급도구 토글 ===== */}
       <div className="flex items-center justify-between gap-3">
         {/* 파일 관련 그룹 */}
         <div className="flex items-center space-x-2 bg-white/5 rounded-xl px-2 py-1">
@@ -300,8 +310,34 @@ export function EditorHeader({
           </Button>
         </div>
 
-        {/* 상태 / 오버레이 / 고급도구 토글 */}
+        {/* 상태 / 줌 / 오버레이 / 고급도구 토글 */}
         <div className="flex items-center space-x-2">
+          {/* 🔍 줌 컨트롤 */}
+          <div className="flex items-center bg-white/5 rounded-xl px-2 py-1 space-x-1">
+            <span className="text-[11px] text-slate-200 mr-1">줌:</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="p-1 rounded-lg hover:bg-white/15"
+              onClick={onZoomOut}
+              title="축소"
+            >
+              <ZoomOut className="h-4 w-4" />
+            </Button>
+            <span className="text-[11px] w-10 text-center tabular-nums">
+              {zoomLevel}%
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="p-1 rounded-lg hover:bg-white/15"
+              onClick={onZoomIn}
+              title="확대"
+            >
+              <ZoomIn className="h-4 w-4" />
+            </Button>
+          </div>
+
           <Button
             variant="ghost"
             size="sm"

@@ -77,6 +77,8 @@ export interface PDFWorkspaceProps {
   overlays?: Record<number, OverlayItem[]>;
   logicalPages?: TemplatePage[];
   currentPage?: number;
+  // 추가: readonly 모드에서 값 바뀌면 상위로 알려줌
+  onOverlaysChange?: (page: number, items: OverlayItem[]) => void;
 }
 
 export interface PDFWorkspaceHandle {
@@ -130,6 +132,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       fileUrl,
       currentPage: externalPage,
       logicalPages,
+      onOverlaysChange,
     } = props;
 
     const overlaysByPage = props.overlays;
@@ -244,6 +247,29 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         setCurrentPage(externalPage);
       }
     }, [externalPage]);
+
+    // =================================================================
+    //  readonly 뷰어에서 값 변경 시 상위로 반영하는 헬퍼
+    // =================================================================
+    const updateOverlaysReadonly = (
+      updater: (prev: OverlayItem[]) => OverlayItem[]
+    ) => {
+      // 에디터 모드에서는 그냥 기존처럼 setOverlays만
+      if (!readonly) {
+        setOverlays(updater);
+        return;
+      }
+
+      setOverlays(prev => {
+        const next = updater(prev);
+        // 현재 페이지 기준으로만 올려주면 됨
+        onOverlaysChange?.(
+          currentPage,
+          next.map(o => ({ ...o }))
+        );
+        return next;
+      });
+    };
 
     // =================================================================
     //  공통 유틸 함수들
@@ -430,7 +456,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       });
     };
 
-
     // =================================================================
     //  PDF 로드 1) 에디터 : File 기준
     // =================================================================
@@ -452,10 +477,10 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           const loadingTask = (pdfjsLib as any).getDocument(
             withCMap
               ? {
-                data: arrayBuffer,
-                cMapUrl: '/pdfjs/cmaps/',
-                cMapPacked: true,
-              }
+                  data: arrayBuffer,
+                  cMapUrl: '/pdfjs/cmaps/',
+                  cMapPacked: true,
+                }
               : { data: arrayBuffer }
           );
           const doc: PDFDocumentProxy = await loadingTask.promise;
@@ -494,10 +519,10 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             const loadingTask = (pdfjsLib as any).getDocument(
               withCMap
                 ? {
-                  data: arrayBuffer,
-                  cMapUrl: '/pdfjs/cmaps/',
-                  cMapPacked: true,
-                }
+                    data: arrayBuffer,
+                    cMapUrl: '/pdfjs/cmaps/',
+                    cMapPacked: true,
+                  }
                 : { data: arrayBuffer }
             );
             const doc: PDFDocumentProxy = await loadingTask.promise;
@@ -564,9 +589,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           typeof (lp as any).pdfPageNo === 'number' &&
           (lp as any).pdfPageNo > 0
             ? Math.min(
-              Math.max(1, (lp as any).pdfPageNo as number),
-              pdfDoc.numPages
-            )
+                Math.max(1, (lp as any).pdfPageNo as number),
+                pdfDoc.numPages
+              )
             : null;
 
         const isVirtual = hasLogical && !mappedNo;
@@ -938,8 +963,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     //  뷰어용 값 입력 컨트롤
     // =================================================================
     const setCheckbox = (uid: string, checked: boolean) => {
-      pushUndoSnapshot();
-      setOverlays(prev =>
+      updateOverlaysReadonly(prev =>
         prev.map(o =>
           o.uid === uid ? { ...o, value: checked ? 'y' : 'n' } : o
         )
@@ -947,8 +971,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     };
 
     const cycleCircle = (uid: string) => {
-      pushUndoSnapshot();
-      setOverlays(prev =>
+      updateOverlaysReadonly(prev =>
         prev.map(o => {
           if (o.uid !== uid) return o;
           const order = ['', '◯', '⌀', 'N/A'];
@@ -960,13 +983,15 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     };
 
     const setText = (uid: string, value: string) => {
-      pushUndoSnapshot();
-      setOverlays(prev => prev.map(o => (o.uid === uid ? { ...o, value } : o)));
+      updateOverlaysReadonly(prev =>
+        prev.map(o => (o.uid === uid ? { ...o, value } : o))
+      );
     };
 
     const setDate = (uid: string, value: string) => {
-      pushUndoSnapshot();
-      setOverlays(prev => prev.map(o => (o.uid === uid ? { ...o, value } : o)));
+      updateOverlaysReadonly(prev =>
+        prev.map(o => (o.uid === uid ? { ...o, value } : o))
+      );
     };
 
     const setSignature = (uid: string) => {
@@ -977,11 +1002,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         const f = (e.currentTarget as HTMLInputElement).files?.[0];
         if (!f) return;
 
-        pushUndoSnapshot();
-
         const reader = new FileReader();
         reader.onload = () => {
-          setOverlays(prev =>
+          updateOverlaysReadonly(prev =>
             prev.map(o =>
               o.uid === uid ? { ...o, value: String(reader.result || '') } : o
             )

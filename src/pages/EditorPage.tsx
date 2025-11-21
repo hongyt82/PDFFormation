@@ -43,7 +43,8 @@ export function EditorPage() {
   const footerRef = useRef<HTMLDivElement | null>(null);
   const centerRef = useRef<HTMLDivElement | null>(null);
 
-  // PDFWorkspace 외부 스케일
+  // 줌 레벨(%) & 실제 페이지 스케일
+  const [zoomLevel, setZoomLevel] = useState(100);
   const [pageScale, setPageScale] = useState(1);
 
   // PDFWorkspace가 알려주는 현재 페이지/총 페이지
@@ -52,7 +53,7 @@ export function EditorPage() {
     total: 0,
   });
 
-  // ===== 스케일 계산 (V1 방식) =====
+  // ===== 스케일 계산 (V1 방식 + 줌 반영) =====
   const recalcScale = useCallback(() => {
     const headerH = headerRef.current?.offsetHeight ?? 0;
     const footerH = footerRef.current?.offsetHeight ?? 0;
@@ -67,14 +68,15 @@ export function EditorPage() {
     const sH = availableH / BASE_H;
     const sW = availableW / BASE_W;
 
-    // 최소 0.1배 ~ 최대 1배 (V1 과 비슷하게)
-    const s = Math.min(1, Math.max(0.1, Math.min(sH, sW)));
-    setPageScale(s);
-  }, []);
+    // 기본 스케일 (0.1배 ~ 1배)
+    const base = Math.min(1, Math.max(0.1, Math.min(sH, sW)));
+    const zoomFactor = zoomLevel / 100;
+
+    setPageScale(base * zoomFactor);
+  }, [zoomLevel]);
 
   useLayoutEffect(() => {
     recalcScale();
-
     const onResize = () => recalcScale();
     window.addEventListener('resize', onResize);
 
@@ -92,24 +94,31 @@ export function EditorPage() {
     };
   }, [recalcScale]);
 
+  // ===== 줌 컨트롤 =====
+  const handleZoomIn = useCallback(
+    () => setZoomLevel(prev => Math.min(prev + 10, 200)),
+    []
+  );
+  const handleZoomOut = useCallback(
+    () => setZoomLevel(prev => Math.max(prev - 10, 25)),
+    []
+  );
+
   // ===== 카테고리 선택 =====
   const handleCategorySelect = useCallback(
     (category: ToolCategory | null) => {
       const totalPages = pageInfo.total;
       const currentPage = pageInfo.current;
       const isDisabled = totalPages === 0;
-
       if (isDisabled) {
         console.log('🚫 [EditorPage] Category 선택 차단 (총 페이지 0)', {
           category,
         });
         return;
       }
-
       if (category && !isOverlayVisible) {
         setIsOverlayVisible(true);
       }
-
       setSelectedCategory(category);
       console.log('📝 [EditorPage] Category 선택 변경', {
         previous: selectedCategory,
@@ -194,7 +203,6 @@ export function EditorPage() {
   const handleClearAll = useCallback(() => {
     wsRef.current?.clearAll();
   }, []);
-
   const handleAutoDetectGlyphCheckboxes = useCallback(() => {
     wsRef.current?.autoDetectGlyphCheckboxes?.();
   }, []);
@@ -247,13 +255,17 @@ export function EditorPage() {
           onResizeMinus={handleResizeMinus}
           onClearPage={handleClearPage}
           onClearAll={handleClearAll}
-          // 자동 체크박스 감지 (새 기능)
+          // 자동 체크박스 감지
           onAutoDetectGlyphCheckboxes={handleAutoDetectGlyphCheckboxes}
+          // 🔍 줌 컨트롤
+          zoomLevel={zoomLevel}
+          onZoomIn={handleZoomIn}
+          onZoomOut={handleZoomOut}
         />
       </div>
 
-      {/* 가운데 영역 (툴팔레트 + PDFWorkspace, 세로 스크롤 제거) */}
-      <div ref={centerRef} className="flex flex-1 overflow-hidden bg-slate-100">
+      {/* 가운데 영역: min-h-0 + zoom>100일 때만 overflow-auto */}
+      <div ref={centerRef} className="flex flex-1 bg-slate-100 min-h-0">
         <ToolPalette
           selectedCategory={selectedCategory}
           onToolSelect={handleToolSelect}
@@ -261,8 +273,11 @@ export function EditorPage() {
           isOverlayVisible={isOverlayVisible}
         />
 
-        {/* V1 처럼 scale 적용, 세로 스크롤 X */}
-        <div className="flex flex-1 justify-center items-start overflow-hidden py-3">
+        <div
+          className={`flex flex-1 justify-center items-start py-3 ${
+            pageScale > 1 ? 'overflow-auto' : 'overflow-hidden'
+          }`}
+        >
           <div
             style={{
               width: BASE_W,
