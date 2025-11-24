@@ -79,6 +79,12 @@ export interface PDFWorkspaceProps {
   currentPage?: number;
   // 추가: readonly 모드에서 값 바뀌면 상위로 알려줌
   onOverlaysChange?: (page: number, items: OverlayItem[]) => void;
+
+  // 에디터 모드에서 오버레이 우클릭 시 constraint 편집기 열기
+  onOpenConstraintEditor?: (payload: {
+    page: number;
+    overlay: OverlayItem;
+  }) => void;
 }
 
 export interface PDFWorkspaceHandle {
@@ -133,6 +139,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       currentPage: externalPage,
       logicalPages,
       onOverlaysChange,
+      onOpenConstraintEditor,
     } = props;
 
     const overlaysByPage = props.overlays;
@@ -410,32 +417,65 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           );
           if (exists) continue;
 
-          // 기본 크기
-          const newW = b.wPct;
-          const newH = b.hPct;
-          const cx = b.xPct + b.wPct / 2;
-          const cy = b.yPct + b.hPct / 2;
+          // -----------------------------
+          // 1) 크기: 작은/중간/큰 박스 나눔
+          // -----------------------------
+          const SMALL_H = 0.015;
+          const MEDIUM_H = 0.017;
 
-          // ========================
-          //  ⭐ small box 보정 추가
-          // ========================
+          const h = b.hPct;
+
+          type SizeBand = 'small' | 'medium' | 'large';
+          let band: SizeBand;
+
+          if (h <= SMALL_H)
+            band = 'small'; // <= 0.015 → 네가 "작다"고 봤던 애들
+          else if (h <= MEDIUM_H)
+            band = 'medium'; // 그보다 좀 큰 애들
+          else band = 'large'; // 그보다 더 큰 애들
+
+          // 공통 기본값
+          let SCALE = 1.0;
           let adjX = 0;
           let adjY = 0;
 
-          if (b.hPct < 0.015) {
-            // 작은 박스인 경우 → 더 왼쪽/위로 보정
-            adjX = -0.003;
-            adjY = -0.0035;
-          }
-          // 큰 박스는 adjX/adjY = 0 → 그대로 위치
+          switch (band) {
+            case 'small':
+              SCALE = 0.8;
+              adjX = 0;
+              adjY = 0;
+              break;
 
-          // 적용
+            case 'medium':
+              // 중간 크기는 살짝만 줄이고, 살짝 왼쪽/위로
+              SCALE = 0.82;
+              adjX = 0;
+              adjY = 0.0012;
+              break;
+
+            case 'large':
+              // 큰 박스는 거의 원본 그대로, 아주 미세하게만 조정
+              SCALE = 0.85;
+              adjX = 0;
+              adjY = 0.0036;
+              break;
+          }
+
+          let newW = b.wPct * SCALE;
+          let newH = b.hPct * SCALE;
+
+          const MIN_SIDE = 0.006;
+          newW = Math.max(newW, MIN_SIDE);
+          newH = Math.max(newH, MIN_SIDE);
+
+          const cx = b.xPct + b.wPct / 2;
+          const cy = b.yPct + b.hPct / 2;
+
           let x = cx - newW / 2 + adjX;
           let y = cy - newH / 2 + adjY;
 
           const maxX = 1 - newW;
           const maxY = 1 - newH;
-
           x = Math.max(0, Math.min(maxX, x));
           y = Math.max(0, Math.min(maxY, y));
 
@@ -922,6 +962,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
         const restored: OverlayItem[] = [];
         const pbp: Record<number, { w: number; h: number }> = {};
+        const MIN_PCT = 0.0025; // 0.25% 정도 (A4 가로 720px 기준 약 1.8px)
 
         obj.pages.forEach((pg: any) => {
           const pageNo: number = Number(pg.page) || 1;
@@ -940,8 +981,8 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               type: c.type as OverlayType,
               xPct: Math.max(0, Math.min(1, xPct)),
               yPct: Math.max(0, Math.min(1, yPct)),
-              wPct: Math.max(0.01, Math.min(1, wPct)),
-              hPct: Math.max(0.01, Math.min(1, hPct)),
+              wPct: Math.max(MIN_PCT, Math.min(1, wPct)),
+              hPct: Math.max(MIN_PCT, Math.min(1, hPct)),
               page: pageNo,
               value: typeof c.value === 'string' ? c.value : '',
             });
@@ -1699,7 +1740,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                 type="checkbox"
                 checked={checked}
                 onChange={e => setCheckbox(ov.uid, e.currentTarget.checked)}
-                style={{ width: '80%', height: '80%', cursor: 'pointer' }}
+                style={{ width: '100%', height: '100%', cursor: 'pointer' }}
               />
             );
           }
@@ -1815,8 +1856,8 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               type="checkbox"
               disabled
               style={{
-                width: '90%',
-                height: '90%',
+                width: '100%',
+                height: '100%',
                 margin: 0,
                 padding: 0,
                 boxSizing: 'border-box',
@@ -1913,7 +1954,8 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
                     if (readonly) {
                       // 뷰어에서도 에디터와 동일 좌표계 사용 (추가 보정 X)
-                      const FIX_OFFSET = 0.0043; // ← 원하는 보정값(퍼센트)
+                      // const FIX_OFFSET = 0.0043; // ← 원하는 보정값(퍼센트)
+                      const FIX_OFFSET = 0; // ← 원하는 보정값(퍼센트)
                       return (
                         <div
                           key={ov.uid}
@@ -1933,6 +1975,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                     }
 
                     const isSel = selected.includes(ov.uid);
+                    const isSquare = isSquareType(ov.type); // ← 추가
                     return (
                       <Rnd
                         key={ov.uid}
@@ -1940,25 +1983,26 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                         position={{ x: r.x, y: r.y }}
                         bounds="parent"
                         scale={scale}
-                        lockAspectRatio={isSquareType(ov.type) ? 1 : undefined}
-                        minWidth={isSquareType(ov.type) ? 14 : 20}
+                        lockAspectRatio={isSquare ? 1 : undefined}
+                        minWidth={isSquare ? 1 : 20}
                         minHeight={
-                          ov.type === 'textbox'
-                            ? 28
-                            : isSquareType(ov.type)
-                              ? 14
-                              : 20
+                          ov.type === 'textbox' ? 28 : isSquare ? 1 : 20
                         }
-                        enableResizing={{
-                          top: true,
-                          right: true,
-                          bottom: true,
-                          left: true,
-                          topRight: true,
-                          bottomRight: true,
-                          bottomLeft: true,
-                          topLeft: true,
-                        }}
+                        // ✅ 정사각형 타입은 리사이즈 금지 (이동만 가능)
+                        enableResizing={
+                          isSquare
+                            ? false
+                            : {
+                                top: true,
+                                right: true,
+                                bottom: true,
+                                left: true,
+                                topRight: true,
+                                bottomRight: true,
+                                bottomLeft: true,
+                                topLeft: true,
+                              }
+                        }
                         onMouseDown={e =>
                           onOverlayMouseDown(e as unknown as MouseEvent, ov.uid)
                         }
@@ -1988,7 +2032,19 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                           boxSizing: 'border-box',
                         }}
                       >
-                        {renderOverlayContent(ov)}
+                        <div
+                          style={{ width: '100%', height: '100%' }}
+                          onContextMenu={e => {
+                            e.preventDefault();
+                            if (!onOpenConstraintEditor) return;
+                            onOpenConstraintEditor({
+                              page: ov.page,
+                              overlay: ov,
+                            });
+                          }}
+                        >
+                          {renderOverlayContent(ov)}
+                        </div>
                       </Rnd>
                     );
                   })}

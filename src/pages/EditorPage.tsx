@@ -13,6 +13,7 @@ import {
 import { useEditorStore } from '../stores/editorStore';
 import { PDF_BOUNDARY } from '../lib/boundaryUtils';
 import '../styles/editor.css';
+import { useConstraintStore } from '../stores/constraintStore';
 
 // V1 과 동일한 A4 비율 기준
 const DESIGN_RATIO = PDF_BOUNDARY.height / PDF_BOUNDARY.width; // 736/520
@@ -35,6 +36,24 @@ export function EditorPage() {
     setCurrentPage,
     togglePersist,
   } = useEditorStore();
+
+  // constraint.json 편집용 상태
+  const {
+    constraintDoc,
+    setConstraintDoc,
+    ensureComponentRule,
+    setRadioGroup,
+  } = useConstraintStore();
+
+  // 현재 constraint 편집 대상 (페이지, 컴포넌트 id)
+  const [constraintSelection, setConstraintSelection] = useState<{
+    page: number;
+    id: string;
+    type: string;
+  } | null>(null);
+
+  // 편집 텍스트 (JSON 형태)
+  const [constraintEditorText, setConstraintEditorText] = useState('');
 
   const wsRef = useRef<PDFWorkspaceHandle | null>(null);
 
@@ -257,14 +276,14 @@ export function EditorPage() {
           onClearAll={handleClearAll}
           // 자동 체크박스 감지
           onAutoDetectGlyphCheckboxes={handleAutoDetectGlyphCheckboxes}
-          // 🔍 줌 컨트롤
+          // 줌 컨트롤
           zoomLevel={zoomLevel}
           onZoomIn={handleZoomIn}
           onZoomOut={handleZoomOut}
         />
       </div>
 
-      {/* 가운데 영역: min-h-0 + zoom>100일 때만 overflow-auto */}
+      {/* 가운데 영역: min-h-0 + zoom>=110일 때만 overflow-auto */}
       <div
         ref={centerRef}
         className={`flex flex-1 bg-slate-100 ${
@@ -278,14 +297,16 @@ export function EditorPage() {
           isOverlayVisible={isOverlayVisible}
         />
 
-        {/* V1 처럼 scale 적용 + 스크롤 대응 래퍼 */}
+        {/* PDF 영역: 확대 시 스크롤 대응 */}
         <div className="flex flex-1 justify-center items-start py-3">
+          {/* 이 div 크기만큼 스크롤 생김 */}
           <div
             style={{
               width: BASE_W * pageScale,
               height: BASE_H * pageScale,
             }}
           >
+            {/* 실제 PDF 페이지는 scale 로 축소/확대 */}
             <div
               style={{
                 width: BASE_W,
@@ -302,11 +323,164 @@ export function EditorPage() {
                 selectedTool={selectedTool ?? undefined}
                 onPageInfoChange={handlePageInfoChange}
                 scale={pageScale}
+                onOpenConstraintEditor={({ page, overlay }) => {
+                  // 해당 컴포넌트에 대한 rule 보장 (없으면 새로 생성)
+                  const rule = ensureComponentRule(page, overlay.id);
+
+                  setConstraintSelection({
+                    page,
+                    id: overlay.id,
+                    type: overlay.type,
+                  });
+
+                  // 현재 rule 을 편집 textarea 에 넣기
+                  setConstraintEditorText(JSON.stringify(rule, null, 2));
+                }}
               />
             </div>
           </div>
         </div>
       </div>
+
+      {/* constraint 편집 패널 (오버레이 우클릭 시 표시) */}
+      {constraintSelection && (
+        <div
+          className="
+          fixed
+          right-4
+          bottom-24
+          w-[420px]
+          max-h-[60vh]
+          bg-slate-900
+          text-slate-50
+          border border-slate-700
+          rounded-xl
+          shadow-xl
+          p-3
+          flex
+          flex-col
+          gap-2
+          z-40
+        "
+        >
+          <div className="flex items-center justify-between mb-1">
+            <div className="text-xs text-slate-200">
+              <div>페이지: {constraintSelection.page}</div>
+              <div>ID: {constraintSelection.id}</div>
+              <div>타입: {constraintSelection.type}</div>
+            </div>
+            <button
+              type="button"
+              className="text-xs px-2 py-1 rounded bg-slate-700 hover:bg-slate-600"
+              onClick={() => setConstraintSelection(null)}
+            >
+              닫기
+            </button>
+          </div>
+
+          <div className="text-[11px] text-slate-300">
+            이 컴포넌트에 대한 constraint 규칙(JSON)을 편집할 수 있습니다.
+          </div>
+
+          <textarea
+            className="
+            w-full
+            flex-1
+            text-xs
+            font-mono
+            bg-slate-950
+            border border-slate-600
+            rounded
+            p-2
+            outline-none
+            resize-none
+          "
+            style={{ minHeight: '180px' }}
+            value={constraintEditorText}
+            onChange={e => setConstraintEditorText(e.currentTarget.value)}
+          />
+
+          <div className="flex items-center justify-between mt-1">
+            <div className="text-[11px] text-slate-400">
+              형식: id, groupby, constraints, events 등을 포함하는 규칙 객체
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="text-xs px-3 py-1 rounded bg-slate-700 hover:bg-slate-600"
+                onClick={() => {
+                  if (!constraintSelection) return;
+                  const rule = ensureComponentRule(
+                    constraintSelection.page,
+                    constraintSelection.id
+                  );
+                  setConstraintEditorText(JSON.stringify(rule, null, 2));
+                }}
+              >
+                되돌리기
+              </button>
+              <button
+                type="button"
+                className="text-xs px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500"
+                onClick={() => {
+                  if (!constraintSelection) return;
+                  try {
+                    const parsed = JSON.parse(
+                      constraintEditorText || '{}'
+                    ) as any;
+
+                    // id 는 현재 컴포넌트 id 로 강제 고정
+                    parsed.id = constraintSelection.id;
+                    const pageNo = constraintSelection.page;
+
+                    setConstraintDoc(prev => {
+                      const pages = [...prev.pages];
+                      const pageIndex = pages.findIndex(p => p.page === pageNo);
+
+                      if (pageIndex === -1) {
+                        // 페이지가 없으면 새로 추가
+                        pages.push({
+                          page: pageNo,
+                          components: [parsed],
+                        });
+                      } else {
+                        const pageRule = pages[pageIndex];
+                        const comps = [...pageRule.components];
+                        const compIndex = comps.findIndex(
+                          c => c.id === parsed.id
+                        );
+                        if (compIndex === -1) {
+                          comps.push(parsed);
+                        } else {
+                          comps[compIndex] = parsed;
+                        }
+                        pages[pageIndex] = {
+                          ...pageRule,
+                          components: comps,
+                        };
+                      }
+
+                      return {
+                        ...prev,
+                        pages,
+                      };
+                    });
+
+                    alert('constraint가 저장되었습니다.');
+                  } catch (err) {
+                    console.error(err);
+                    alert(
+                      'JSON 파싱에 실패했습니다. 형식을 다시 확인해 주세요.'
+                    );
+                  }
+                }}
+              >
+                저장
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Footer 높이 측정용 wrapper */}
       <div ref={footerRef}>
