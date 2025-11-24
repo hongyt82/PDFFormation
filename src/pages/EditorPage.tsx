@@ -265,7 +265,12 @@ export function EditorPage() {
       </div>
 
       {/* 가운데 영역: min-h-0 + zoom>100일 때만 overflow-auto */}
-      <div ref={centerRef} className="flex flex-1 bg-slate-100 min-h-0">
+      <div
+        ref={centerRef}
+        className={`flex flex-1 bg-slate-100 ${
+          zoomLevel >= 110 ? 'overflow-auto' : 'overflow-hidden'
+        }`}
+      >
         <ToolPalette
           selectedCategory={selectedCategory}
           onToolSelect={handleToolSelect}
@@ -273,28 +278,32 @@ export function EditorPage() {
           isOverlayVisible={isOverlayVisible}
         />
 
-        <div
-          className={`flex flex-1 justify-center items-start py-3 ${
-            pageScale > 1 ? 'overflow-auto' : 'overflow-hidden'
-          }`}
-        >
+        {/* V1 처럼 scale 적용 + 스크롤 대응 래퍼 */}
+        <div className="flex flex-1 justify-center items-start py-3">
           <div
             style={{
-              width: BASE_W,
-              height: BASE_H,
-              transform: `scale(${pageScale})`,
-              transformOrigin: 'top center',
+              width: BASE_W * pageScale,
+              height: BASE_H * pageScale,
             }}
           >
-            <PDFWorkspace
-              ref={wsRef}
-              readonly={false}
-              isOverlayVisible={isOverlayVisible}
-              selectedCategory={selectedCategory ?? null}
-              selectedTool={selectedTool ?? undefined}
-              onPageInfoChange={handlePageInfoChange}
-              scale={pageScale}
-            />
+            <div
+              style={{
+                width: BASE_W,
+                height: BASE_H,
+                transform: `scale(${pageScale})`,
+                transformOrigin: 'top center',
+              }}
+            >
+              <PDFWorkspace
+                ref={wsRef}
+                readonly={false}
+                isOverlayVisible={isOverlayVisible}
+                selectedCategory={selectedCategory ?? null}
+                selectedTool={selectedTool ?? undefined}
+                onPageInfoChange={handlePageInfoChange}
+                scale={pageScale}
+              />
+            </div>
           </div>
         </div>
       </div>

@@ -612,36 +612,45 @@ export function ViewerPage() {
       </div>
 
       {/* ⚠️ 여기: centerRef에 min-h-0, 내부에 zoom>100일 때만 overflow-auto */}
-      <div ref={centerRef} className="flex flex-1 bg-slate-100 min-h-0">
-        <div
-          className={`flex flex-1 justify-center items-start py-3 ${
-            pageScale > 1 ? 'overflow-auto' : 'overflow-hidden'
-          }`}
-        >
+      <div
+        ref={centerRef}
+        className={`flex flex-1 bg-slate-100 ${
+          zoomLevel >= 110 ? 'overflow-auto' : 'overflow-hidden'
+        }`}
+      >
+        <div className="flex flex-1 justify-center items-start py-3">
+          {/* 🔹 여기부터 래퍼 2단계 구조로 변경 */}
           <div
             style={{
-              width: BASE_W,
-              height: BASE_H,
-              transform: `scale(${pageScale})`,
-              transformOrigin: 'top center',
+              width: BASE_W * pageScale,
+              height: BASE_H * pageScale,
             }}
           >
-            <PDFWorkspace
-              ref={wsRef}
-              readonly
-              scale={pageScale}
-              fileUrl={fileUrl}
-              overlays={overlaysByPage}
-              logicalPages={vPages}
-              onPageInfoChange={info => setPageInfo(info)}
-              // 뷰어에서 값 바뀔 때 overlaysByPage 갱신
-              onOverlaysChange={(page, items) =>
-                setOverlaysByPage(prev => ({
-                  ...prev,
-                  [page]: items,
-                }))
-              }
-            />
+            <div
+              style={{
+                width: BASE_W,
+                height: BASE_H,
+                transform: `scale(${pageScale})`,
+                transformOrigin: 'top center',
+              }}
+            >
+              <PDFWorkspace
+                ref={wsRef}
+                readonly
+                scale={pageScale}
+                fileUrl={fileUrl}
+                overlays={overlaysByPage}
+                logicalPages={vPages}
+                onPageInfoChange={info => setPageInfo(info)}
+                // ★ 뷰어에서 값 바뀔 때 overlaysByPage 갱신
+                onOverlaysChange={(page, items) =>
+                  setOverlaysByPage(prev => ({
+                    ...prev,
+                    [page]: items,
+                  }))
+                }
+              />
+            </div>
           </div>
         </div>
       </div>
