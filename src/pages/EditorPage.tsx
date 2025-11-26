@@ -14,6 +14,7 @@ import { useEditorStore } from '../stores/editorStore';
 import { PDF_BOUNDARY } from '../lib/boundaryUtils';
 import '../styles/editor.css';
 import { useConstraintStore } from '../stores/constraintStore';
+import { saveAs } from 'file-saver';
 
 // V1 과 동일한 A4 비율 기준
 const DESIGN_RATIO = PDF_BOUNDARY.height / PDF_BOUNDARY.width; // 736/520
@@ -48,8 +49,7 @@ export function EditorPage() {
   // 현재 constraint 편집 대상 (페이지, 컴포넌트 id)
   const [constraintSelection, setConstraintSelection] = useState<{
     page: number;
-    id: string;
-    type: string;
+    ids: string[];
   } | null>(null);
 
   // 편집 텍스트 (JSON 형태)
@@ -154,6 +154,22 @@ export function EditorPage() {
       setIsOverlayVisible,
     ]
   );
+
+  const handleSaveConstraintJson = () => {
+    if (!constraintDoc || !constraintDoc.pages.length) {
+      alert('저장할 제약 조건 데이터가 없습니다.');
+      return;
+    }
+
+    const baseName =
+      (currentFile?.replace(/\.[^/.]+$/, '') || 'constraints') + '_rules';
+
+    const blob = new Blob([JSON.stringify(constraintDoc, null, 2)], {
+      type: 'application/json',
+    });
+
+    saveAs(blob, `${baseName}.constraints.json`);
+  };
 
   const handleToolSelect = useCallback(
     (tool: string) => {
@@ -280,6 +296,7 @@ export function EditorPage() {
           zoomLevel={zoomLevel}
           onZoomIn={handleZoomIn}
           onZoomOut={handleZoomOut}
+          onSaveConstraintJson={handleSaveConstraintJson}
         />
       </div>
 
@@ -323,17 +340,17 @@ export function EditorPage() {
                 selectedTool={selectedTool ?? undefined}
                 onPageInfoChange={handlePageInfoChange}
                 scale={pageScale}
-                onOpenConstraintEditor={({ page, overlay }) => {
-                  // 해당 컴포넌트에 대한 rule 보장 (없으면 새로 생성)
-                  const rule = ensureComponentRule(page, overlay.id);
+                onOpenConstraintEditor={({ page, overlays }) => {
+                  if (!overlays.length) return;
+
+                  const first = overlays[0]; // 기본으로 첫 번째 것을 편집 대상으로 사용
+                  const rule = ensureComponentRule(page, first.id);
 
                   setConstraintSelection({
                     page,
-                    id: overlay.id,
-                    type: overlay.type,
+                    ids: overlays.map(o => o.id),
                   });
 
-                  // 현재 rule 을 편집 textarea 에 넣기
                   setConstraintEditorText(JSON.stringify(rule, null, 2));
                 }}
               />
@@ -366,8 +383,7 @@ export function EditorPage() {
           <div className="flex items-center justify-between mb-1">
             <div className="text-xs text-slate-200">
               <div>페이지: {constraintSelection.page}</div>
-              <div>ID: {constraintSelection.id}</div>
-              <div>타입: {constraintSelection.type}</div>
+              <div>ID: {constraintSelection.ids}</div>
             </div>
             <button
               type="button"
@@ -410,9 +426,14 @@ export function EditorPage() {
                 className="text-xs px-3 py-1 rounded bg-slate-700 hover:bg-slate-600"
                 onClick={() => {
                   if (!constraintSelection) return;
+                  if (!constraintSelection.ids.length) return; // 방어 코드
+
+                  // 여러 개 중 첫 번째를 대표로 사용
+                  const primaryId = constraintSelection.ids[0];
+
                   const rule = ensureComponentRule(
                     constraintSelection.page,
-                    constraintSelection.id
+                    primaryId
                   );
                   setConstraintEditorText(JSON.stringify(rule, null, 2));
                 }}
@@ -430,7 +451,7 @@ export function EditorPage() {
                     ) as any;
 
                     // id 는 현재 컴포넌트 id 로 강제 고정
-                    parsed.id = constraintSelection.id;
+                    parsed.id = constraintSelection.ids;
                     const pageNo = constraintSelection.page;
 
                     setConstraintDoc(prev => {

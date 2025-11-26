@@ -66,6 +66,9 @@ interface EditorHeaderProps {
   zoomLevel?: number; // 예: 100 (%)
   onZoomIn?: () => void;
   onZoomOut?: () => void;
+
+  // 제약 JSON 저장
+  onSaveConstraintJson?: () => void;
 }
 
 export function EditorHeader({
@@ -96,6 +99,7 @@ export function EditorHeader({
   zoomLevel = 100,
   onZoomIn,
   onZoomOut,
+  onSaveConstraintJson,
 }: EditorHeaderProps) {
   // PDF 한 번이라도 불러와야 JSON 관련 버튼/기능 활성화
   const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
@@ -295,6 +299,21 @@ export function EditorHeader({
             }
           >
             JSON 다른이름 저장
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
+            onClick={onSaveConstraintJson}
+            disabled={!hasPdfLoaded}
+            title={
+              hasPdfLoaded
+                ? '현재 제약 조건을 JSON 파일로 저장'
+                : '먼저 PDF를 불러와야 합니다'
+            }
+          >
+            제약 JSON 저장
           </Button>
 
           {/* ✅ 체크박스 자동 배치 버튼 */}

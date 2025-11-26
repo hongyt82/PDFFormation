@@ -83,7 +83,7 @@ export interface PDFWorkspaceProps {
   // 에디터 모드에서 오버레이 우클릭 시 constraint 편집기 열기
   onOpenConstraintEditor?: (payload: {
     page: number;
-    overlay: OverlayItem;
+    overlays: OverlayItem[];
   }) => void;
 }
 
@@ -165,6 +165,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
     // ====== 오버레이 / 메타 / 채번 ======
     const [overlays, setOverlays] = useState<OverlayItem[]>([]);
+    const pendingSyncRef = useRef<OverlayItem[] | null>(null);
     const [docKey, setDocKey] = useState('2345A');
     const seqRef = useRef({
       circleslash: 1000,
@@ -261,19 +262,17 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     const updateOverlaysReadonly = (
       updater: (prev: OverlayItem[]) => OverlayItem[]
     ) => {
-      // 에디터 모드에서는 그냥 기존처럼 setOverlays만
+      // 에디터 모드에서는 기존처럼 바로 setOverlays 만
       if (!readonly) {
         setOverlays(updater);
         return;
       }
 
+      // 뷰어 모드에서는 일단 local state만 바꾸고,
+      // 부모로 올려보낼 값은 pendingSyncRef에 저장해 둔다.
       setOverlays(prev => {
         const next = updater(prev);
-        // 현재 페이지 기준으로만 올려주면 됨
-        onOverlaysChange?.(
-          currentPage,
-          next.map(o => ({ ...o }))
-        );
+        pendingSyncRef.current = next;
         return next;
       });
     };
@@ -417,65 +416,36 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           );
           if (exists) continue;
 
-          // -----------------------------
-          // 1) 크기: 작은/중간/큰 박스 나눔
-          // -----------------------------
-          const SMALL_H = 0.015;
-          const MEDIUM_H = 0.017;
-
-          const h = b.hPct;
-
-          type SizeBand = 'small' | 'medium' | 'large';
-          let band: SizeBand;
-
-          if (h <= SMALL_H)
-            band = 'small'; // <= 0.015 → 네가 "작다"고 봤던 애들
-          else if (h <= MEDIUM_H)
-            band = 'medium'; // 그보다 좀 큰 애들
-          else band = 'large'; // 그보다 더 큰 애들
-
-          // 공통 기본값
-          let SCALE = 1.0;
-          let adjX = 0;
-          let adjY = 0;
-
-          switch (band) {
-            case 'small':
-              SCALE = 0.8;
-              adjX = 0;
-              adjY = 0;
-              break;
-
-            case 'medium':
-              // 중간 크기는 살짝만 줄이고, 살짝 왼쪽/위로
-              SCALE = 0.82;
-              adjX = 0;
-              adjY = 0.0012;
-              break;
-
-            case 'large':
-              // 큰 박스는 거의 원본 그대로, 아주 미세하게만 조정
-              SCALE = 0.85;
-              adjX = 0;
-              adjY = 0.0036;
-              break;
-          }
-
-          let newW = b.wPct * SCALE;
-          let newH = b.hPct * SCALE;
-
-          const MIN_SIDE = 0.006;
-          newW = Math.max(newW, MIN_SIDE);
-          newH = Math.max(newH, MIN_SIDE);
-
+          // 기본 크기
+          const newW = b.wPct;
+          const newH = b.hPct;
           const cx = b.xPct + b.wPct / 2;
           const cy = b.yPct + b.hPct / 2;
 
+          let adjX = 0;
+          let adjY = 0;
+
+          if (b.hPct < 0.015) {
+            // 작은 박스인 경우 → 더 왼쪽/위로 보정
+            adjX = -0.003;
+            adjY = -0.0035;
+          } else if (b.hPct <= 0.017) {
+            // 중간 박스
+            adjX = -0.0;
+            adjY = -0.0;
+          } else {
+            // 큰 박스
+            adjX = -0.0;
+            adjY = -0.0;
+          }
+
+          // 적용
           let x = cx - newW / 2 + adjX;
           let y = cy - newH / 2 + adjY;
 
           const maxX = 1 - newW;
           const maxY = 1 - newH;
+
           x = Math.max(0, Math.min(maxX, x));
           y = Math.max(0, Math.min(maxY, y));
 
@@ -737,6 +707,24 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       const list = overlaysByPage[currentPage] ?? [];
       setOverlays(list.map(o => ({ ...o })));
     }, [readonly, overlaysByPage, currentPage]);
+
+    useEffect(() => {
+      if (!readonly) return;
+      if (!onOverlaysChange) return;
+
+      const data = pendingSyncRef.current;
+      if (!data) return;
+
+      // 현재 페이지 것만 올려보내면 됨
+      const pageItems = data.filter(o => o.page === currentPage);
+      onOverlaysChange(
+        currentPage,
+        pageItems.map(o => ({ ...o }))
+      );
+
+      // 한번 보내고 나면 비워둠
+      pendingSyncRef.current = null;
+    }, [overlays, readonly, currentPage, onOverlaysChange]);
 
     // =================================================================
     //  위치/크기 조정 헬퍼 (페이지 사이즈 기준으로 변경)
@@ -2037,9 +2025,27 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                           onContextMenu={e => {
                             e.preventDefault();
                             if (!onOpenConstraintEditor) return;
+
+                            // 현재 페이지에서 우클릭한 애가 선택 목록 안에 있나 확인
+                            const inThisPage = overlays.filter(
+                              o => o.page === currentPage
+                            );
+
+                            let targetOverlays: OverlayItem[];
+
+                            if (selected.includes(ov.uid)) {
+                              // 👉 여러 개 선택한 상태에서 그 중 하나를 우클릭한 경우
+                              targetOverlays = inThisPage.filter(o =>
+                                selected.includes(o.uid)
+                              );
+                            } else {
+                              // 👉 선택 안 된 걸 그냥 우클릭한 경우는 그 하나만
+                              targetOverlays = [ov];
+                            }
+
                             onOpenConstraintEditor({
                               page: ov.page,
-                              overlay: ov,
+                              overlays: targetOverlays,
                             });
                           }}
                         >
