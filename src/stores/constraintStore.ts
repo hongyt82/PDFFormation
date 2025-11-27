@@ -4,12 +4,13 @@ import type {
   ConstraintDoc,
   ConstraintPageRule,
   ConstraintComponentRule,
+  GroupByItem,
 } from '../types/constraints';
 
 // constraint.json 을 에디터에서 편집하기 위한 기본 상태/함수 모음
 export function useConstraintStore() {
   const [constraintDoc, setConstraintDoc] = useState<ConstraintDoc>({
-    docId: 'W2345A', // 임시 기본값, 나중에 실제 문서 ID 로 맞추면 됨
+    docId: 'W2345A', // 임시 기본값
     pages: [],
   });
 
@@ -45,6 +46,7 @@ export function useConstraintStore() {
     const nextPages = constraintDoc.pages.map(p =>
       p.page === page ? updatedPage : p
     );
+
     const nextDoc: ConstraintDoc = { ...constraintDoc, pages: nextPages };
     setConstraintDoc(nextDoc);
     return newComp;
@@ -54,15 +56,16 @@ export function useConstraintStore() {
   const setRadioGroup = (page: number, groupIds: string[]) => {
     if (groupIds.length === 0) return;
 
-    // 첫 번째를 대표 아이디로 보고 groupby 에 나머지를 넣는다
     const [representative, ...rest] = groupIds;
-
     const pageRule = ensurePageRule(page);
+
     const others = pageRule.components.filter(c => c.id !== representative);
+    const repRuleBase = ensureComponentRule(page, representative);
+
     const repRule: ConstraintComponentRule = {
-      ...ensureComponentRule(page, representative),
-      groupby: rest,
+      ...repRuleBase,
       behavior: 'radio',
+      groupby: rest.map(id => ({ id }) as GroupByItem),
     };
 
     const updatedPage: ConstraintPageRule = {
@@ -77,11 +80,16 @@ export function useConstraintStore() {
     setConstraintDoc(nextDoc);
   };
 
+  const loadConstraintDoc = (doc: ConstraintDoc) => {
+    setConstraintDoc(doc);
+  };
+
   return {
     constraintDoc,
     setConstraintDoc,
     ensurePageRule,
     ensureComponentRule,
     setRadioGroup,
+    loadConstraintDoc,
   };
 }

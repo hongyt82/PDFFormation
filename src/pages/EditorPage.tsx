@@ -49,7 +49,8 @@ export function EditorPage() {
   // 현재 constraint 편집 대상 (페이지, 컴포넌트 id)
   const [constraintSelection, setConstraintSelection] = useState<{
     page: number;
-    ids: string[];
+    primaryId: string; // 대표 id (rule.id 로 쓰일 것)
+    ids: string[]; // 선택된 전체 id
   } | null>(null);
 
   // 편집 텍스트 (JSON 형태)
@@ -343,12 +344,16 @@ export function EditorPage() {
                 onOpenConstraintEditor={({ page, overlays }) => {
                   if (!overlays.length) return;
 
-                  const first = overlays[0]; // 기본으로 첫 번째 것을 편집 대상으로 사용
-                  const rule = ensureComponentRule(page, first.id);
+                  const primary = overlays[0]; // 대표 컴포넌트 하나
+                  const ids = overlays.map(o => o.id);
+
+                  // 대표 id 기준으로 rule 확보/생성
+                  const rule = ensureComponentRule(page, primary.id);
 
                   setConstraintSelection({
                     page,
-                    ids: overlays.map(o => o.id),
+                    primaryId: primary.id,
+                    ids,
                   });
 
                   setConstraintEditorText(JSON.stringify(rule, null, 2));
@@ -383,7 +388,11 @@ export function EditorPage() {
           <div className="flex items-center justify-between mb-1">
             <div className="text-xs text-slate-200">
               <div>페이지: {constraintSelection.page}</div>
-              <div>ID: {constraintSelection.ids}</div>
+              <div>
+                대표 ID: {constraintSelection.primaryId}
+                <br />
+                선택된 ID들: {constraintSelection.ids.join(', ')}
+              </div>
             </div>
             <button
               type="button"
@@ -426,16 +435,59 @@ export function EditorPage() {
                 className="text-xs px-3 py-1 rounded bg-slate-700 hover:bg-slate-600"
                 onClick={() => {
                   if (!constraintSelection) return;
-                  if (!constraintSelection.ids.length) return; // 방어 코드
+                  try {
+                    const parsed = JSON.parse(
+                      constraintEditorText || '{}'
+                    ) as any;
 
-                  // 여러 개 중 첫 번째를 대표로 사용
-                  const primaryId = constraintSelection.ids[0];
+                    const { page, primaryId } = constraintSelection;
 
-                  const rule = ensureComponentRule(
-                    constraintSelection.page,
-                    primaryId
-                  );
-                  setConstraintEditorText(JSON.stringify(rule, null, 2));
+                    // ★ id 는 대표 ID 하나만
+                    parsed.id = primaryId;
+
+                    const pageNo = page;
+                    setConstraintDoc(prev => {
+                      const pages = [...prev.pages];
+                      const pageIndex = pages.findIndex(p => p.page === pageNo);
+
+                      if (pageIndex === -1) {
+                        // 페이지가 없으면 새로 추가
+                        pages.push({
+                          page: pageNo,
+                          components: [parsed],
+                        });
+                      } else {
+                        const pageRule = pages[pageIndex];
+                        const comps = [...pageRule.components];
+                        const compIndex = comps.findIndex(
+                          c => c.id === parsed.id
+                        );
+
+                        if (compIndex === -1) {
+                          comps.push(parsed);
+                        } else {
+                          comps[compIndex] = parsed;
+                        }
+
+                        pages[pageIndex] = {
+                          ...pageRule,
+                          components: comps,
+                        };
+                      }
+
+                      return {
+                        ...prev,
+                        pages,
+                      };
+                    });
+
+                    alert('constraint가 저장되었습니다.');
+                  } catch (err) {
+                    console.error(err);
+                    alert(
+                      'JSON 파싱에 실패했습니다. 형식을 다시 확인해 주세요.'
+                    );
+                  }
                 }}
               >
                 되돌리기

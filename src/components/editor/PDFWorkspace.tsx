@@ -2026,26 +2026,21 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                             e.preventDefault();
                             if (!onOpenConstraintEditor) return;
 
-                            // 현재 페이지에서 우클릭한 애가 선택 목록 안에 있나 확인
-                            const inThisPage = overlays.filter(
-                              o => o.page === currentPage
+                            // 현재 선택된 애들 중 같은 페이지인 것 모두 모으기
+                            const selectedUids = selected.includes(ov.uid)
+                              ? selected
+                              : [ov.uid];
+                            const overlaysInPage = overlays.filter(
+                              o =>
+                                o.page === currentPage &&
+                                selectedUids.includes(o.uid)
                             );
-
-                            let targetOverlays: OverlayItem[];
-
-                            if (selected.includes(ov.uid)) {
-                              // 👉 여러 개 선택한 상태에서 그 중 하나를 우클릭한 경우
-                              targetOverlays = inThisPage.filter(o =>
-                                selected.includes(o.uid)
-                              );
-                            } else {
-                              // 👉 선택 안 된 걸 그냥 우클릭한 경우는 그 하나만
-                              targetOverlays = [ov];
-                            }
 
                             onOpenConstraintEditor({
                               page: ov.page,
-                              overlays: targetOverlays,
+                              overlays: overlaysInPage.length
+                                ? overlaysInPage
+                                : [ov],
                             });
                           }}
                         >
