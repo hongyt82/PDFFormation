@@ -9,12 +9,13 @@ import {
   PDFWorkspace,
   type PDFWorkspaceHandle,
   type OverlayType,
-} from '../components/editor/PDFWorkspace';
+} from '../components/workspace/PDFWorkspace.tsx';
 import { useEditorStore } from '../stores/editorStore';
 import { PDF_BOUNDARY } from '../lib/boundaryUtils';
 import '../styles/editor.css';
 import { useConstraintStore } from '../stores/constraintStore';
 import { saveAs } from 'file-saver';
+import { ConstraintEditorPanel } from '../components/editor/ConstraintEditorPanel';
 
 // V1 과 동일한 A4 비율 기준
 const DESIGN_RATIO = PDF_BOUNDARY.height / PDF_BOUNDARY.width; // 736/520
@@ -162,14 +163,95 @@ export function EditorPage() {
       return;
     }
 
-    const baseName =
+    const defaultBase =
       (currentFile?.replace(/\.[^/.]+$/, '') || 'constraints') + '_rules';
+
+    const input = window.prompt(
+      '저장할 제약 JSON 파일명을 입력하세요 (확장자 없이 또는 .json 포함):',
+      defaultBase
+    );
+
+    if (input === null) {
+      // 취소
+      return;
+    }
+
+    const safeBase = input.trim().replace(/[/\\?%*:|"<>]/g, '_');
+    if (!safeBase) {
+      alert('파일명이 올바르지 않습니다.');
+      return;
+    }
+
+    const fileName = safeBase.toLowerCase().endsWith('.json')
+      ? safeBase
+      : `${safeBase}.json`;
 
     const blob = new Blob([JSON.stringify(constraintDoc, null, 2)], {
       type: 'application/json',
     });
 
-    saveAs(blob, `${baseName}.constraints.json`);
+    saveAs(blob, fileName);
+  };
+
+  const handleLoadConstraintJson = (file: File) => {
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      try {
+        const text = String(reader.result || '');
+        const obj = JSON.parse(text);
+
+        if (!obj || !Array.isArray(obj.pages)) {
+          alert(
+            '올바른 constraint JSON 형식이 아닙니다.\n(pages 배열이 없습니다)'
+          );
+          return;
+        }
+
+        // 🔍 1) 템플릿 JSON처럼 생긴 경우 걸러내기
+        const firstPage = obj.pages[0];
+        const firstComp = firstPage?.components?.[0];
+
+        const looksLikeTemplate =
+          !!obj.doc || // 템플릿 JSON은 doc 정보가 있을 가능성 큼
+          (firstComp && firstComp.type && typeof firstComp.x === 'number');
+
+        if (looksLikeTemplate) {
+          alert(
+            '이 파일은 "템플릿 JSON"으로 보입니다.\n상단의 "JSON 불러오기" 버튼을 사용해 주세요.'
+          );
+          return;
+        }
+
+        // 🔍 2) 정말 constraint JSON 같이 생겼는지 한 번 더 체크 (선택 사항)
+        const looksLikeConstraint =
+          !!obj.docId ||
+          obj.pages.some((p: any) =>
+            (p.components || []).some(
+              (c: any) => c.constraints || c.events || c.groupby
+            )
+          );
+
+        if (!looksLikeConstraint) {
+          alert(
+            'constraint JSON 형식으로 보이지 않습니다.\n파일 내용을 다시 확인해 주세요.'
+          );
+          return;
+        }
+
+        if (!obj.docId) {
+          obj.docId = 'W2345A';
+        }
+
+        setConstraintDoc(obj);
+        alert('constraint JSON이 불러와졌습니다.');
+      } catch (err) {
+        console.error(err);
+        alert('constraint JSON 파싱에 실패했습니다.');
+      }
+    };
+
+    reader.readAsText(file, 'utf-8');
   };
 
   const handleToolSelect = useCallback(
@@ -298,6 +380,7 @@ export function EditorPage() {
           onZoomIn={handleZoomIn}
           onZoomOut={handleZoomOut}
           onSaveConstraintJson={handleSaveConstraintJson}
+          onLoadConstraintJson={handleLoadConstraintJson}
         />
       </div>
 
@@ -366,193 +449,77 @@ export function EditorPage() {
 
       {/* constraint 편집 패널 (오버레이 우클릭 시 표시) */}
       {constraintSelection && (
-        <div
-          className="
-          fixed
-          right-4
-          bottom-24
-          w-[420px]
-          max-h-[60vh]
-          bg-slate-900
-          text-slate-50
-          border border-slate-700
-          rounded-xl
-          shadow-xl
-          p-3
-          flex
-          flex-col
-          gap-2
-          z-40
-        "
-        >
-          <div className="flex items-center justify-between mb-1">
-            <div className="text-xs text-slate-200">
-              <div>페이지: {constraintSelection.page}</div>
-              <div>
-                대표 ID: {constraintSelection.primaryId}
-                <br />
-                선택된 ID들: {constraintSelection.ids.join(', ')}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="text-xs px-2 py-1 rounded bg-slate-700 hover:bg-slate-600"
-              onClick={() => setConstraintSelection(null)}
-            >
-              닫기
-            </button>
-          </div>
+        <ConstraintEditorPanel
+          selection={constraintSelection}
+          text={constraintEditorText}
+          onChangeText={setConstraintEditorText}
+          onClose={() => setConstraintSelection(null)}
+          onRevert={() => {
+            // 되돌리기: 메모리에 있는 rule 다시 불러오기
+            const { page, primaryId } = constraintSelection;
+            const rule = ensureComponentRule(page, primaryId);
+            setConstraintEditorText(JSON.stringify(rule, null, 2));
+          }}
+          onSave={() => {
+            // 저장: textarea 내용을 constraintDoc에 반영
+            const { page, primaryId } = constraintSelection;
+            try {
+              const parsed = JSON.parse(constraintEditorText || '{}') as any;
+              parsed.id = primaryId; // ★ 항상 대표 id 하나만
 
-          <div className="text-[11px] text-slate-300">
-            이 컴포넌트에 대한 constraint 규칙(JSON)을 편집할 수 있습니다.
-          </div>
+              const pageNo = page;
 
-          <textarea
-            className="
-            w-full
-            flex-1
-            text-xs
-            font-mono
-            bg-slate-950
-            border border-slate-600
-            rounded
-            p-2
-            outline-none
-            resize-none
-          "
-            style={{ minHeight: '180px' }}
-            value={constraintEditorText}
-            onChange={e => setConstraintEditorText(e.currentTarget.value)}
-          />
+              setConstraintDoc(prev => {
+                const pages = [...prev.pages];
+                const pageIndex = pages.findIndex(p => p.page === pageNo);
 
-          <div className="flex items-center justify-between mt-1">
-            <div className="text-[11px] text-slate-400">
-              형식: id, groupby, constraints, events 등을 포함하는 규칙 객체
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className="text-xs px-3 py-1 rounded bg-slate-700 hover:bg-slate-600"
-                onClick={() => {
-                  if (!constraintSelection) return;
-                  try {
-                    const parsed = JSON.parse(
-                      constraintEditorText || '{}'
-                    ) as any;
+                if (pageIndex === -1) {
+                  // 페이지가 없으면 새 페이지 규칙 생성
+                  pages.push({
+                    page: pageNo,
+                    components: [parsed],
+                  });
+                } else {
+                  const pageRule = pages[pageIndex];
+                  const comps = [...pageRule.components];
+                  const compIndex = comps.findIndex(c => c.id === parsed.id);
 
-                    const { page, primaryId } = constraintSelection;
-
-                    // ★ id 는 대표 ID 하나만
-                    parsed.id = primaryId;
-
-                    const pageNo = page;
-                    setConstraintDoc(prev => {
-                      const pages = [...prev.pages];
-                      const pageIndex = pages.findIndex(p => p.page === pageNo);
-
-                      if (pageIndex === -1) {
-                        // 페이지가 없으면 새로 추가
-                        pages.push({
-                          page: pageNo,
-                          components: [parsed],
-                        });
-                      } else {
-                        const pageRule = pages[pageIndex];
-                        const comps = [...pageRule.components];
-                        const compIndex = comps.findIndex(
-                          c => c.id === parsed.id
-                        );
-
-                        if (compIndex === -1) {
-                          comps.push(parsed);
-                        } else {
-                          comps[compIndex] = parsed;
-                        }
-
-                        pages[pageIndex] = {
-                          ...pageRule,
-                          components: comps,
-                        };
-                      }
-
-                      return {
-                        ...prev,
-                        pages,
-                      };
-                    });
-
-                    alert('constraint가 저장되었습니다.');
-                  } catch (err) {
-                    console.error(err);
-                    alert(
-                      'JSON 파싱에 실패했습니다. 형식을 다시 확인해 주세요.'
-                    );
+                  if (compIndex === -1) {
+                    comps.push(parsed);
+                  } else {
+                    comps[compIndex] = parsed;
                   }
-                }}
-              >
-                되돌리기
-              </button>
-              <button
-                type="button"
-                className="text-xs px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500"
-                onClick={() => {
-                  if (!constraintSelection) return;
-                  try {
-                    const parsed = JSON.parse(
-                      constraintEditorText || '{}'
-                    ) as any;
 
-                    // id 는 현재 컴포넌트 id 로 강제 고정
-                    parsed.id = constraintSelection.ids;
-                    const pageNo = constraintSelection.page;
+                  pages[pageIndex] = {
+                    ...pageRule,
+                    components: comps,
+                  };
+                }
 
-                    setConstraintDoc(prev => {
-                      const pages = [...prev.pages];
-                      const pageIndex = pages.findIndex(p => p.page === pageNo);
+                return {
+                  ...prev,
+                  pages,
+                };
+              });
 
-                      if (pageIndex === -1) {
-                        // 페이지가 없으면 새로 추가
-                        pages.push({
-                          page: pageNo,
-                          components: [parsed],
-                        });
-                      } else {
-                        const pageRule = pages[pageIndex];
-                        const comps = [...pageRule.components];
-                        const compIndex = comps.findIndex(
-                          c => c.id === parsed.id
-                        );
-                        if (compIndex === -1) {
-                          comps.push(parsed);
-                        } else {
-                          comps[compIndex] = parsed;
-                        }
-                        pages[pageIndex] = {
-                          ...pageRule,
-                          components: comps,
-                        };
-                      }
+              alert('constraint가 저장되었습니다.');
+            } catch (err) {
+              console.error(err);
+              alert('JSON 파싱에 실패했습니다. 형식을 다시 확인해 주세요.');
+            }
+          }}
+          onAppendSelectedIds={() => {
+            // "선택 추가" : 현재 PDFWorkspace에서 선택된 컴포넌트 id들을 ids에 merge
+            const idsFromWs = wsRef.current?.getSelectedOverlayIds?.() ?? [];
+            if (!idsFromWs.length) return;
 
-                      return {
-                        ...prev,
-                        pages,
-                      };
-                    });
-
-                    alert('constraint가 저장되었습니다.');
-                  } catch (err) {
-                    console.error(err);
-                    alert(
-                      'JSON 파싱에 실패했습니다. 형식을 다시 확인해 주세요.'
-                    );
-                  }
-                }}
-              >
-                저장
-              </button>
-            </div>
-          </div>
-        </div>
+            setConstraintSelection(prev => {
+              if (!prev) return prev;
+              const merged = Array.from(new Set([...prev.ids, ...idsFromWs]));
+              return { ...prev, ids: merged };
+            });
+          }}
+        />
       )}
 
       {/* Footer 높이 측정용 wrapper */}

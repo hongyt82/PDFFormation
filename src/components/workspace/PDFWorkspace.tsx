@@ -12,8 +12,9 @@ import type { TemplatePage } from '../../types';
 import { Rnd } from 'react-rnd';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import { saveAs } from 'file-saver';
-import { detectGlyphBoxesInPdf } from '../../lib/pdfGlyphBoxDetector';
-import { BASE_PAGE_WIDTH, BASE_PAGE_HEIGHT } from '../../constants/pageSize';
+import { detectGlyphBoxesInPdf } from '../../lib/pdfGlyphBoxDetector.ts';
+import { BASE_PAGE_WIDTH, BASE_PAGE_HEIGHT } from '../../constants/pageSize.ts';
+import type { ConstraintDoc } from '../../types/constraints';
 
 // ===== Types =====
 export type OverlayType =
@@ -59,6 +60,54 @@ function getPageFit(
   return { s, drawW, drawH, offsetX, offsetY };
 }
 
+// =========================
+//   Constraint Utilities
+// =========================
+
+function evaluateConstraintExpression(expression: string, value: any): boolean {
+  if (expression === 'default') return true;
+
+  try {
+    // 안전하지 않지만, 제약 평가에는 필요한 방식임
+    // eslint-disable-next-line no-new-func
+    const fn = new Function('value', `return (${expression});`);
+    return fn(value);
+  } catch (e) {
+    console.error('[Constraint] expression 에러:', expression, e);
+    return false;
+  }
+}
+
+function getStatusFromConstraints(constraints: any[], value: any) {
+  for (const c of constraints) {
+    if (evaluateConstraintExpression(c.expression, value)) {
+      return c.status;
+    }
+  }
+  return 'error';
+}
+
+function findComponentRule(constraintDoc: any, page: number, id: string) {
+  if (!constraintDoc) return null;
+  const pageRule = constraintDoc.pages?.find((p: any) => p.page === page);
+  if (!pageRule) return null;
+  return pageRule.components?.find((c: any) => c.id === id) || null;
+}
+
+function highlightOverlayStatus(id: string, status: string) {
+  const el = document.getElementById(`overlay-${id}`);
+  if (!el) return;
+
+  const color =
+    {
+      allow: 'transparent',
+      warning: 'rgba(255, 215, 0, 0.45)',
+      error: 'rgba(255, 0, 0, 0.45)',
+    }[status] || 'transparent';
+
+  el.style.backgroundColor = color;
+}
+
 // ===== Props/Handle =====
 export interface PDFWorkspaceProps {
   onPageInfoChange?: (info: {
@@ -85,6 +134,9 @@ export interface PDFWorkspaceProps {
     page: number;
     overlays: OverlayItem[];
   }) => void;
+
+  // 제약 JSON (뷰어에서 내려줌)
+  constraints?: ConstraintDoc | null;
 }
 
 export interface PDFWorkspaceHandle {
@@ -123,6 +175,11 @@ export interface PDFWorkspaceHandle {
   goNextPage: () => void;
   goToPage: (page: number) => void;
   getPageInfo: () => { currentPage: number; totalPages: number };
+
+  // ✅ 선택된 오버레이들의 컴포넌트 ID 목록
+  getSelectedOverlayIds: () => string[];
+
+  constraints?: any | null;
 }
 
 // ======================================================================
@@ -140,9 +197,101 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       logicalPages,
       onOverlaysChange,
       onOpenConstraintEditor,
+      constraints,
     } = props;
 
     const overlaysByPage = props.overlays;
+
+    // 🔹 제약 JSON
+    const constraintDoc = constraints;
+
+    // =================================================================
+    //  readonly 뷰어에서 값 변경 시 상위로 반영하는 헬퍼
+    // =================================================================
+    const [overlays, setOverlays] = useState<OverlayItem[]>([]);
+    const pendingSyncRef = useRef<OverlayItem[] | null>(null);
+
+    const updateOverlaysReadonly = (
+      updater: (prev: OverlayItem[]) => OverlayItem[]
+    ) => {
+      // 에디터 모드에서는 기존처럼 바로 setOverlays 만
+      if (!readonly) {
+        setOverlays(updater);
+        return;
+      }
+
+      // 뷰어 모드에서는 일단 local state만 바꾸고,
+      // 부모로 올려보낼 값은 pendingSyncRef에 저장해 둔다.
+      setOverlays(prev => {
+        const next = updater(prev);
+        pendingSyncRef.current = next;
+        return next;
+      });
+    };
+
+    // =================================================================
+    //  제약 적용 유틸 (뷰어 전용)
+    // =================================================================
+    const applyConstraintsForOverlay = (uid: string, rawValue: string) => {
+      if (!constraintDoc) return;
+
+      // uid 로 현재 overlay 찾기
+      const ov = overlays.find(o => o.uid === uid);
+      if (!ov) return;
+
+      const rule = findComponentRule(constraintDoc, ov.page, ov.id);
+      if (!rule || !Array.isArray((rule as any).constraints)) return;
+
+      const status = getStatusFromConstraints(
+        (rule as any).constraints,
+        rawValue
+      );
+
+      // 배경색 표시
+      highlightOverlayStatus(ov.id, status);
+
+      // 이벤트 처리
+      const events = (rule as any).events;
+      if (!Array.isArray(events)) return;
+
+      events.forEach((ev: any) => {
+        if (ev.onStatus !== status) return;
+
+        const targetValue = String(ev.targetValue ?? '');
+
+        // 타겟 필드 value 변경
+        updateOverlaysReadonly(prev =>
+          prev.map(o => {
+            if (o.page === ov.page && o.id === ev.targetId) {
+              let val = String(ev.targetValue ?? '');
+
+              // 🔥 체크박스 자동 변환
+              if (o.type === 'checkbox') {
+                if (val === '1') val = 'y';
+                if (val === '0') val = 'n';
+              }
+
+              return { ...o, value: val };
+            }
+            return o;
+          })
+        );
+
+        // 타겟에도 제약 있으면 연쇄 평가
+        const targetRule = findComponentRule(
+          constraintDoc,
+          ov.page,
+          ev.targetId
+        );
+        if (targetRule && Array.isArray((targetRule as any).constraints)) {
+          const targetStatus = getStatusFromConstraints(
+            (targetRule as any).constraints,
+            targetValue
+          );
+          highlightOverlayStatus(ev.targetId, targetStatus);
+        }
+      });
+    };
 
     // ====== PDF 로딩 상태 ======
     const [file, setFile] = useState<File | null>(null);
@@ -163,9 +312,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       Record<number, { w: number; h: number }>
     >({});
 
-    // ====== 오버레이 / 메타 / 채번 ======
-    const [overlays, setOverlays] = useState<OverlayItem[]>([]);
-    const pendingSyncRef = useRef<OverlayItem[] | null>(null);
+    // ====== 메타 / 채번 ======
     const [docKey, setDocKey] = useState('2345A');
     const seqRef = useRef({
       circleslash: 1000,
@@ -255,27 +402,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         setCurrentPage(externalPage);
       }
     }, [externalPage]);
-
-    // =================================================================
-    //  readonly 뷰어에서 값 변경 시 상위로 반영하는 헬퍼
-    // =================================================================
-    const updateOverlaysReadonly = (
-      updater: (prev: OverlayItem[]) => OverlayItem[]
-    ) => {
-      // 에디터 모드에서는 기존처럼 바로 setOverlays 만
-      if (!readonly) {
-        setOverlays(updater);
-        return;
-      }
-
-      // 뷰어 모드에서는 일단 local state만 바꾸고,
-      // 부모로 올려보낼 값은 pendingSyncRef에 저장해 둔다.
-      setOverlays(prev => {
-        const next = updater(prev);
-        pendingSyncRef.current = next;
-        return next;
-      });
-    };
 
     // =================================================================
     //  공통 유틸 함수들
@@ -942,7 +1068,24 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         const txt = await jf.text();
         const obj = JSON.parse(txt);
         if (!Array.isArray(obj?.pages)) {
-          alert('올바른 JSON 포맷이 아닙니다.');
+          alert('올바른 템플릿 JSON 포맷이 아닙니다.\n(pages 배열이 없습니다)');
+          return;
+        }
+
+        // 제약 JSON처럼 생긴 경우 걸러내기
+        const firstPage = obj.pages[0];
+        const firstComp = firstPage?.components?.[0];
+
+        const looksLikeConstraint =
+          (!!obj.docId && !obj.doc) ||
+          (firstComp &&
+            !firstComp.type && // 템플릿 컴포넌트는 type 필수
+            (firstComp.constraints || firstComp.events || firstComp.groupby));
+
+        if (looksLikeConstraint) {
+          alert(
+            '이 파일은 "제약 JSON"으로 보입니다.\n상단의 "제약 불러오기" 버튼을 사용해 주세요.'
+          );
           return;
         }
 
@@ -959,6 +1102,8 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           pbp[pageNo] = { w: W, h: H };
 
           (pg.components || []).forEach((c: any) => {
+            if (c.type === 'satisfactionbox') return;
+
             const xPct = typeof c.xPct === 'number' ? c.xPct : c.x / W;
             const yPct = typeof c.yPct === 'number' ? c.yPct : c.y / H;
             const wPct = typeof c.wPct === 'number' ? c.wPct : c.width / W;
@@ -992,35 +1137,49 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     //  뷰어용 값 입력 컨트롤
     // =================================================================
     const setCheckbox = (uid: string, checked: boolean) => {
+      const value = checked ? 'y' : 'n';
+
       updateOverlaysReadonly(prev =>
-        prev.map(o =>
-          o.uid === uid ? { ...o, value: checked ? 'y' : 'n' } : o
-        )
+        prev.map(o => (o.uid === uid ? { ...o, value } : o))
       );
+
+      // 🔹 제약 적용
+      applyConstraintsForOverlay(uid, value);
     };
 
     const cycleCircle = (uid: string) => {
+      let nextValue = '';
+
       updateOverlaysReadonly(prev =>
         prev.map(o => {
           if (o.uid !== uid) return o;
           const order = ['', '◯', '⌀', 'N/A'];
           const idx = order.indexOf(o.value || '');
-          const next = order[(idx + 1 + order.length) % order.length];
-          return { ...o, value: next };
+          nextValue = order[(idx + 1 + order.length) % order.length];
+          return { ...o, value: nextValue };
         })
       );
+
+      if (nextValue !== '') {
+        applyConstraintsForOverlay(uid, nextValue);
+      }
     };
 
     const setText = (uid: string, value: string) => {
       updateOverlaysReadonly(prev =>
         prev.map(o => (o.uid === uid ? { ...o, value } : o))
       );
+
+      // 🔹 제약 적용
+      applyConstraintsForOverlay(uid, value);
     };
 
     const setDate = (uid: string, value: string) => {
       updateOverlaysReadonly(prev =>
         prev.map(o => (o.uid === uid ? { ...o, value } : o))
       );
+
+      applyConstraintsForOverlay(uid, value);
     };
 
     const setSignature = (uid: string) => {
@@ -1684,10 +1843,16 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       goNextPage,
       goToPage,
       getPageInfo,
+      getSelectedOverlayIds: () =>
+        selected
+          .map(uid => overlays.find(o => o.uid === uid)?.id)
+          .filter((id): id is string => !!id),
+      // 🔹 여기서 실제로 constraintDoc 노출
+      constraints: constraintDoc ?? null,
     }));
 
     // =================================================================
-    //  렌더
+    //  렌더용 오버레이 컨텐츠
     // =================================================================
     const renderOverlayContent = (ov: OverlayItem) => {
       if (readonly) {
@@ -1697,14 +1862,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               <textarea
                 value={ov.value ?? ''}
                 onChange={e => {
-                  const el = e.currentTarget as HTMLTextAreaElement;
-                  const prev = ov.value ?? '';
-                  const next = el.value;
-                  if (el.scrollHeight > el.clientHeight) {
-                    el.value = prev;
-                    return;
-                  }
-                  setText(ov.uid, next);
+                  setText(ov.uid, e.currentTarget.value);
                 }}
                 rows={3}
                 style={{
@@ -1733,12 +1891,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             );
           }
           case 'circleslash': {
-            // 값에 따라 폰트 크기 다르게 설정
             const v = ov.value || '공란';
             let size = '160%';
-            // 원형 문자들 → 더 크게 보이게
             if (v === '◯' || v === '⌀') size = '200%';
-            // 문자열(공란, N/A) → 조금 작게
             if (v === '공란' || v === 'N/A') size = '130%';
             return (
               <button
@@ -1757,7 +1912,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                   cursor: 'pointer',
                   lineHeight: 1,
                   whiteSpace: 'nowrap',
-                  fontSize: size, // ← 자동 크기 조절 핵심
+                  fontSize: size,
                 }}
               >
                 {v}
@@ -1936,20 +2091,20 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             >
               {isOverlayVisible &&
                 overlays
-                  .filter(o => o.page === currentPage)
+                  .filter(
+                    o => !(readonly && (o as any).type === 'satisfactionbox')
+                  )
                   .map(ov => {
                     const r = toPx(ov);
 
                     if (readonly) {
-                      // 뷰어에서도 에디터와 동일 좌표계 사용 (추가 보정 X)
-                      // const FIX_OFFSET = 0.0043; // ← 원하는 보정값(퍼센트)
-                      const FIX_OFFSET = 0; // ← 원하는 보정값(퍼센트)
+                      const FIX_OFFSET = 0; // 필요하면 조정
                       return (
                         <div
                           key={ov.uid}
+                          id={`overlay-${ov.id}`}
                           style={{
                             position: 'absolute',
-                            // left: r.x,
                             left: r.x + pageBox.w * FIX_OFFSET,
                             top: r.y,
                             width: r.w,
@@ -1963,7 +2118,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                     }
 
                     const isSel = selected.includes(ov.uid);
-                    const isSquare = isSquareType(ov.type); // ← 추가
+                    const isSquare = isSquareType(ov.type);
                     return (
                       <Rnd
                         key={ov.uid}
@@ -1976,7 +2131,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                         minHeight={
                           ov.type === 'textbox' ? 28 : isSquare ? 1 : 20
                         }
-                        // ✅ 정사각형 타입은 리사이즈 금지 (이동만 가능)
                         enableResizing={
                           isSquare
                             ? false
@@ -2026,7 +2180,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                             e.preventDefault();
                             if (!onOpenConstraintEditor) return;
 
-                            // 현재 선택된 애들 중 같은 페이지인 것 모두 모으기
                             const selectedUids = selected.includes(ov.uid)
                               ? selected
                               : [ov.uid];

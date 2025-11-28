@@ -12,10 +12,9 @@ interface ViewerHeaderProps {
   zoomLevel?: number;
   onPickPdf?: (file: File) => void;
   onPickJson?: (file: File) => void;
-
-  // 🔹 v1 과 같은 기능용
   onSaveJsonWithValues?: () => void;
   onSavePdf?: () => void;
+  onPickConstraintJson?: (file: File) => void;
 }
 
 export function ViewerHeader({
@@ -29,6 +28,7 @@ export function ViewerHeader({
   onPickJson,
   onSaveJsonWithValues,
   onSavePdf,
+  onPickConstraintJson,
 }: ViewerHeaderProps) {
   const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
 
@@ -57,6 +57,22 @@ export function ViewerHeader({
       const f = input.files?.[0];
       if (!f) return;
       onPickJson?.(f);
+    };
+    input.click();
+  };
+
+  const pickConstraintJson = () => {
+    if (!hasPdfLoaded) {
+      alert('먼저 PDF를 불러온 후 제약 JSON을 불러와 주세요.');
+      return;
+    }
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/json';
+    input.onchange = () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      onPickConstraintJson?.(f);
     };
     input.click();
   };
@@ -94,6 +110,22 @@ export function ViewerHeader({
           JSON 불러오기
         </Button>
       </div>
+      <Button
+        onClick={pickConstraintJson}
+        variant="ghost"
+        size="sm"
+        className={`text-xs px-3 py-1 rounded-lg ${
+          hasPdfLoaded
+            ? 'bg-white/20 hover:bg-white/30'
+            : 'bg-white/10 opacity-40 cursor-not-allowed'
+        }`}
+        disabled={!hasPdfLoaded}
+        title={
+          hasPdfLoaded ? '제약 JSON 불러오기' : '먼저 PDF를 불러와야 합니다'
+        }
+      >
+        제약 불러오기
+      </Button>
 
       {/* 오른쪽 - 뷰어 제어 + 저장 */}
       <div className="viewer-controls flex items-center space-x-2 bg-white/10 px-4 py-2 rounded-lg">

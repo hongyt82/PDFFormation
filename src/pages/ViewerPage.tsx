@@ -6,7 +6,8 @@ import { ViewerFooter } from '../components/viewer/ViewerFooter';
 import {
   PDFWorkspace,
   type PDFWorkspaceHandle,
-} from '../components/editor/PDFWorkspace';
+} from '../components/workspace/PDFWorkspace.tsx';
+import type { ConstraintDoc } from '../types/constraints';
 import { PDF_BOUNDARY } from '../lib/boundaryUtils';
 import type { TemplateDoc, OverlayItem } from '../types';
 import { BASE_PAGE_WIDTH } from '../constants/pageSize';
@@ -18,6 +19,17 @@ import NotoUrl from '/fonts/NotoSansKR-Regular.ttf?url';
 
 const BASE_W = BASE_PAGE_WIDTH;
 const BASE_H = Math.round((PDF_BOUNDARY.height / PDF_BOUNDARY.width) * BASE_W);
+
+// Viewer에서 지원하는 컴포넌트 타입만 허용
+const SUPPORTED_TYPES = [
+  'textbox',
+  'checkbox',
+  'circleslash',
+  'calendar',
+  'signature',
+] as const;
+
+type SupportedType = (typeof SUPPORTED_TYPES)[number];
 
 // 텍스트박스 폰트/테두리 설정
 const TEXTBOX_FONT_PX = 12;
@@ -73,6 +85,45 @@ export function ViewerPage() {
 
     setPageScale(base * zoomFactor);
   }, [zoomLevel]);
+
+  const [constraintDoc, setConstraintDoc] = useState<ConstraintDoc | null>(
+    null
+  );
+
+  const handlePickConstraintJson = (file: File) => {
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      try {
+        const text = String(reader.result || '');
+        const obj = JSON.parse(text);
+
+        // ① 템플릿 JSON처럼 보이는 경우 차단
+        if (obj?.pages?.[0]?.components?.[0]?.type) {
+          alert(
+            '이 JSON은 "템플릿 JSON"으로 보입니다.\n제약 JSON만 불러올 수 있습니다.'
+          );
+          return;
+        }
+
+        // ② 기본 구조 검사
+        if (!obj || !Array.isArray(obj.pages)) {
+          alert('올바른 제약 JSON 형식이 아닙니다.\n(pages 배열이 없습니다)');
+          return;
+        }
+
+        if (!obj.docId) obj.docId = 'UNKNOWN';
+
+        setConstraintDoc(obj);
+        alert('제약 JSON이 성공적으로 로드되었습니다.');
+      } catch (err) {
+        console.error(err);
+        alert('제약 JSON 파싱 실패');
+      }
+    };
+
+    reader.readAsText(file, 'utf-8');
+  };
 
   useLayoutEffect(() => {
     recalcScale();
@@ -577,6 +628,16 @@ export function ViewerPage() {
                 const H = pg.height || BASE_H;
 
                 (pg.components || []).forEach((c, i) => {
+                  // 지원하지 않는 type은 스킵 (예: satisfactionbox, 기타 사용자 정의 타입 등)
+                  if (!SUPPORTED_TYPES.includes(c.type as SupportedType)) {
+                    console.warn(
+                      '[ViewerPage] unsupported component type, skip:',
+                      c.type,
+                      c
+                    );
+                    return;
+                  }
+
                   const xPct =
                     typeof c.xPct === 'number' ? c.xPct : (c.x ?? 0) / W;
                   const yPct =
@@ -589,7 +650,7 @@ export function ViewerPage() {
                   (map[pg.page] ||= []).push({
                     uid: `${c.type}-${Date.now()}-${Math.random()}`,
                     id: String(c.id ?? `${pg.page}-${i}`),
-                    type: c.type ?? 'textbox',
+                    type: c.type as SupportedType, // ← 여기서도 타입 확실하게
                     page: pg.page,
                     xPct,
                     yPct,
@@ -605,7 +666,7 @@ export function ViewerPage() {
               alert('JSON 템플릿을 불러오는 중 오류가 발생했습니다.');
             }
           }}
-          // v1 기능 연결
+          onPickConstraintJson={handlePickConstraintJson}
           onSaveJsonWithValues={handleSaveJsonWithValues}
           onSavePdf={handleSavePdf}
         />
@@ -649,6 +710,7 @@ export function ViewerPage() {
                     [page]: items,
                   }))
                 }
+                constraints={constraintDoc}
               />
             </div>
           </div>

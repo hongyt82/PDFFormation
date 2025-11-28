@@ -69,6 +69,7 @@ interface EditorHeaderProps {
 
   // 제약 JSON 저장
   onSaveConstraintJson?: () => void;
+  onLoadConstraintJson?: (file: File) => void;
 }
 
 export function EditorHeader({
@@ -100,6 +101,7 @@ export function EditorHeader({
   onZoomIn,
   onZoomOut,
   onSaveConstraintJson,
+  onLoadConstraintJson,
 }: EditorHeaderProps) {
   // PDF 한 번이라도 불러와야 JSON 관련 버튼/기능 활성화
   const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
@@ -145,6 +147,34 @@ export function EditorHeader({
         size: f.size,
       });
       onLoadTemplate?.(f);
+    };
+    input.click();
+  };
+
+  const pickConstraintJsonFile = () => {
+    if (!hasPdfLoaded) {
+      alert('먼저 PDF를 불러온 후 제약 JSON을 불러와 주세요.');
+      console.warn('[EditorHeader] 제약 JSON 불러오기 차단: PDF 미로드');
+      return;
+    }
+
+    if (!onLoadConstraintJson) {
+      console.warn('[EditorHeader] onLoadConstraintJson 핸들러가 없습니다.');
+      alert('제약 JSON 로드 핸들러가 연결되어 있지 않습니다.');
+      return;
+    }
+
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/json,.json';
+    input.onchange = () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      console.log('[EditorHeader] 제약 JSON 파일 선택:', {
+        name: f.name,
+        size: f.size,
+      });
+      onLoadConstraintJson(f);
     };
     input.click();
   };
@@ -300,7 +330,18 @@ export function EditorHeader({
           >
             JSON 다른이름 저장
           </Button>
-
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
+            onClick={pickConstraintJsonFile}
+            disabled={!hasPdfLoaded}
+            title={
+              hasPdfLoaded ? '제약 JSON 불러오기' : '먼저 PDF를 불러와야 합니다'
+            }
+          >
+            제약 불러오기
+          </Button>
           <Button
             variant="ghost"
             size="sm"
@@ -313,7 +354,7 @@ export function EditorHeader({
                 : '먼저 PDF를 불러와야 합니다'
             }
           >
-            제약 JSON 저장
+            제약 저장(다른 이름)
           </Button>
 
           {/* ✅ 체크박스 자동 배치 버튼 */}
