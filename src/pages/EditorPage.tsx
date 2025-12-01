@@ -16,11 +16,28 @@ import '../styles/editor.css';
 import { useConstraintStore } from '../stores/constraintStore';
 import { saveAs } from 'file-saver';
 import { ConstraintEditorPanel } from '../components/editor/ConstraintEditorPanel';
+import { ConstraintRuleListPanel } from '../components/editor/ConstraintRuleListPanel';
 
 // V1 과 동일한 A4 비율 기준
 const DESIGN_RATIO = PDF_BOUNDARY.height / PDF_BOUNDARY.width; // 736/520
 const BASE_W = 720;
 const BASE_H = Math.round(BASE_W * DESIGN_RATIO);
+
+// 🔹 constraint JSON 포매터
+//   - 기본 pretty-print(JSON.stringify(obj, null, 2))
+//   - 그 뒤에 { "id": "XXXX" } 구조만 한 줄로 압축
+function formatConstraintJson(obj: any): string {
+  let s = JSON.stringify(obj, null, 2);
+
+  // 1) 가장 단순한 { "id": "XXX" } 블럭 한 줄로
+  //    줄 앞뒤 공백/탭, 중간 공백 다 허용
+  s = s.replace(
+    /\{\s*[\r\n]+\s*"id"\s*:\s*"([^"]+)"\s*[\r\n]+\s*\}/g,
+    '{ "id": "$1" }'
+  );
+
+  return s;
+}
 
 export function EditorPage() {
   const {
@@ -74,6 +91,8 @@ export function EditorPage() {
     total: 0,
   });
 
+  const [isRuleListOpen, setIsRuleListOpen] = useState(false);
+
   // ===== 스케일 계산 (V1 방식 + 줌 반영) =====
   const recalcScale = useCallback(() => {
     const headerH = headerRef.current?.offsetHeight ?? 0;
@@ -98,6 +117,7 @@ export function EditorPage() {
 
   useLayoutEffect(() => {
     recalcScale();
+
     const onResize = () => recalcScale();
     window.addEventListener('resize', onResize);
 
@@ -131,6 +151,7 @@ export function EditorPage() {
       const totalPages = pageInfo.total;
       const currentPage = pageInfo.current;
       const isDisabled = totalPages === 0;
+
       if (isDisabled) {
         console.log('🚫 [EditorPage] Category 선택 차단 (총 페이지 0)', {
           category,
@@ -186,7 +207,7 @@ export function EditorPage() {
       ? safeBase
       : `${safeBase}.json`;
 
-    const blob = new Blob([JSON.stringify(constraintDoc, null, 2)], {
+    const blob = new Blob([formatConstraintJson(constraintDoc)], {
       type: 'application/json',
     });
 
@@ -439,7 +460,7 @@ export function EditorPage() {
                     ids,
                   });
 
-                  setConstraintEditorText(JSON.stringify(rule, null, 2));
+                  setConstraintEditorText(formatConstraintJson(rule));
                 }}
               />
             </div>
@@ -458,7 +479,7 @@ export function EditorPage() {
             // 되돌리기: 메모리에 있는 rule 다시 불러오기
             const { page, primaryId } = constraintSelection;
             const rule = ensureComponentRule(page, primaryId);
-            setConstraintEditorText(JSON.stringify(rule, null, 2));
+            setConstraintEditorText(formatConstraintJson(rule));
           }}
           onSave={() => {
             // 저장: textarea 내용을 constraintDoc에 반영
@@ -509,16 +530,86 @@ export function EditorPage() {
             }
           }}
           onAppendSelectedIds={() => {
-            // "선택 추가" : 현재 PDFWorkspace에서 선택된 컴포넌트 id들을 ids에 merge
+            // 1) 현재 PDFWorkspace에서 선택된 컴포넌트 ID들 가져오기
             const idsFromWs = wsRef.current?.getSelectedOverlayIds?.() ?? [];
-            if (!idsFromWs.length) return;
+            if (!idsFromWs.length || !constraintSelection) return;
 
+            const { primaryId, ids: prevIds } = constraintSelection;
+
+            // 2) 대표 ID + 기존 selection.ids + 방금 선택한 ID들 → 중복 제거해서 합치기
+            const mergedIds = Array.from(
+              new Set<string>([primaryId, ...prevIds, ...idsFromWs])
+            );
+
+            // 3) selection 상태도 갱신
             setConstraintSelection(prev => {
               if (!prev) return prev;
-              const merged = Array.from(new Set([...prev.ids, ...idsFromWs]));
-              return { ...prev, ids: merged };
+              return { ...prev, ids: mergedIds };
             });
+
+            // 4) textarea 안 JSON에 groupby 자동 세팅
+            try {
+              const raw = (constraintEditorText || '').trim();
+              const base: any = raw ? JSON.parse(raw) : {};
+
+              // 대표 id는 항상 primaryId로 강제
+              base.id = primaryId;
+
+              // groupby: [{ id: '...' }, ...] 형식으로 구성
+              base.groupby = mergedIds.map(id => ({ id }));
+
+              // 다시 예쁘게 문자열로 넣기
+              setConstraintEditorText(formatConstraintJson(base));
+            } catch (err) {
+              console.error(err);
+              alert('현재 constraint 텍스트가 올바른 JSON 형식이 아닙니다.');
+            }
           }}
+        />
+      )}
+
+      {/* 🔹 Rule 목록 토글 버튼 & 패널 */}
+      <button
+        type="button"
+        className="
+      fixed
+      right-4
+      top-24
+      z-40
+      px-3
+      py-1
+      rounded-full
+      text-[11px]
+      bg-slate-800
+      text-slate-100
+      border border-slate-600
+      hover:bg-slate-700
+    "
+        onClick={() => setIsRuleListOpen(prev => !prev)}
+      >
+        Rule 목록
+      </button>
+
+      {isRuleListOpen && (
+        <ConstraintRuleListPanel
+          page={pageInfo.current}
+          constraintDoc={constraintDoc}
+          onSelectRule={({ page, ruleId, ids }) => {
+            const pageRule = constraintDoc?.pages?.find(p => p.page === page);
+            const rule = pageRule?.components?.find(
+              (c: any) => String(c.id) === ruleId
+            );
+            if (!rule) return;
+
+            setConstraintSelection({
+              page,
+              primaryId: ruleId,
+              ids,
+            });
+
+            setConstraintEditorText(formatConstraintJson(rule));
+          }}
+          onClose={() => setIsRuleListOpen(false)}
         />
       )}
 

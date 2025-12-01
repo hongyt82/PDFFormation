@@ -34,8 +34,9 @@ export const ConstraintEditorPanel: React.FC<ConstraintEditorPanelProps> = ({
         fixed
         right-4
         bottom-24
-        w-[420px]
-        max-h-[60vh]
+        w-[470px]
+        max-h-[75vh]
+        overflow-y-auto
         bg-slate-900
         text-slate-50
         border border-slate-700
@@ -83,9 +84,11 @@ export const ConstraintEditorPanel: React.FC<ConstraintEditorPanelProps> = ({
           outline-none
           resize-none
         "
-        style={{ minHeight: '180px' }}
+        style={{ minHeight: '480px' }}
         value={text}
         onChange={e => onChangeText(e.currentTarget.value)}
+        onKeyDown={e => e.stopPropagation()}
+        onClick={e => e.stopPropagation()}
       />
 
       <div className="flex items-center justify-between mt-1">

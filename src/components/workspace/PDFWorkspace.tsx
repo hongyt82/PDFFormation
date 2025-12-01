@@ -108,6 +108,37 @@ function highlightOverlayStatus(id: string, status: string) {
   el.style.backgroundColor = color;
 }
 
+function getCheckboxGroupIds(
+  constraintDoc: ConstraintDoc | null | undefined,
+  page: number,
+  baseId: string
+): string[] {
+  // constraint 가 없으면 자기 자신만
+  if (!constraintDoc?.pages) return [baseId];
+
+  const pageRule = constraintDoc.pages.find((p: any) => p.page === page);
+  if (!pageRule?.components) return [baseId];
+
+  const comps = pageRule.components;
+  const set = new Set<string>();
+  set.add(baseId);
+
+  for (const rule of comps) {
+    const ids: string[] = [
+      String(rule.id),
+      ...((rule.groupby || []) as any[]).map(g => String(g.id)),
+    ];
+
+    // 🔥 baseId 가 들어 있는 group 들만 모음
+    if (ids.includes(baseId)) {
+      ids.forEach(id => set.add(id));
+    }
+  }
+
+  // union( baseId 가 포함된 group 들 )을 반환
+  return Array.from(set);
+}
+
 // ===== Props/Handle =====
 export interface PDFWorkspaceProps {
   onPageInfoChange?: (info: {
@@ -1139,11 +1170,45 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     const setCheckbox = (uid: string, checked: boolean) => {
       const value = checked ? 'y' : 'n';
 
-      updateOverlaysReadonly(prev =>
-        prev.map(o => (o.uid === uid ? { ...o, value } : o))
-      );
+      updateOverlaysReadonly(prev => {
+        // 1) 클릭된 체크박스 값 먼저 반영
+        let next = prev.map(o => (o.uid === uid ? { ...o, value } : o));
 
-      // 🔹 제약 적용
+        const target = prev.find(o => o.uid === uid);
+
+        // 2) y로 켜졌고, checkbox 이고, constraintDoc 이 있을 때만 그룹 처리
+        if (
+          value === 'y' &&
+          target &&
+          target.type === 'checkbox' &&
+          constraintDoc
+        ) {
+          const groupIds = getCheckboxGroupIds(
+            constraintDoc,
+            target.page,
+            target.id
+          );
+
+          if (groupIds.length > 1) {
+            // 같은 페이지 + 같은 그룹 + 나 자신 제외 → 전부 n 으로 변경
+            next = next.map(o => {
+              if (
+                o.page === target.page &&
+                o.type === 'checkbox' &&
+                groupIds.includes(o.id) &&
+                o.uid !== uid
+              ) {
+                return { ...o, value: 'n' };
+              }
+              return o;
+            });
+          }
+        }
+
+        return next;
+      });
+
+      // 기존 제약 평가
       applyConstraintsForOverlay(uid, value);
     };
 
