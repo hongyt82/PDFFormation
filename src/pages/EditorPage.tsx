@@ -13,7 +13,7 @@ import {
 import { useEditorStore } from '../stores/editorStore';
 import { PDF_BOUNDARY } from '../lib/boundaryUtils';
 import '../styles/editor.css';
-import { useConstraintStore } from '../stores/constraintStore';
+import { useConstraintStore } from '../core/constraints/store';
 import { saveAs } from 'file-saver';
 import { ConstraintEditorPanel } from '../components/editor/ConstraintEditorPanel';
 import { ConstraintRuleListPanel } from '../components/editor/ConstraintRuleListPanel';

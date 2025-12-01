@@ -14,7 +14,7 @@ import workerSrc from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import { saveAs } from 'file-saver';
 import { detectGlyphBoxesInPdf } from '../../lib/pdfGlyphBoxDetector.ts';
 import { BASE_PAGE_WIDTH, BASE_PAGE_HEIGHT } from '../../constants/pageSize.ts';
-import type { ConstraintDoc } from '../../types/constraints';
+import type { ConstraintDoc } from '../../core/constraints/types';
 
 // ===== Types =====
 export type OverlayType =

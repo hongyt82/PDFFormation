@@ -1,6 +1,6 @@
 // src/components/editor/ConstraintRuleListPanel.tsx
 import React from 'react';
-import type { ConstraintDoc } from '../../types/constraints';
+import type { ConstraintDoc } from '../../core/constraints/types';
 
 interface ConstraintRuleListPanelProps {
   page: number;

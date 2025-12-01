@@ -1,3 +1,4 @@
+/*
 // src/types/constraints.ts
 
 export interface ConstraintExpression {
@@ -33,3 +34,4 @@ export interface ConstraintDoc {
   docId: string; // 문서 ID (컨트롤러 json 과 짝)
   pages: ConstraintPageRule[];
 }
+*/

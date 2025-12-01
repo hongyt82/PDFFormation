@@ -1,3 +1,4 @@
+/*
 // src/stores/constraintStore.ts
 import { useState } from 'react';
 import type {
@@ -93,3 +94,4 @@ export function useConstraintStore() {
     loadConstraintDoc,
   };
 }
+*/
