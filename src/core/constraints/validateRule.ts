@@ -1,4 +1,4 @@
-﻿import { ConstraintRule } from './types';
+﻿import type { ConstraintRule } from './types';
 
 export function validateRule(rule: ConstraintRule): string[] {
   const errors: string[] = [];

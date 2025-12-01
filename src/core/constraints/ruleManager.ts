@@ -1,4 +1,4 @@
-﻿import { ConstraintDoc, ConstraintRule } from './types';
+﻿import type { ConstraintDoc, ConstraintRule } from './types';
 
 export class RuleManager {
   constructor(private doc: ConstraintDoc) {}

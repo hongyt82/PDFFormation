@@ -14,27 +14,9 @@ import workerSrc from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import { saveAs } from 'file-saver';
 import { detectGlyphBoxesInPdf } from '../../lib/pdfGlyphBoxDetector.ts';
 import { BASE_PAGE_WIDTH, BASE_PAGE_HEIGHT } from '../../constants/pageSize.ts';
-import type { ConstraintDoc } from '../../core/constraints/types';
-
-// ===== Types =====
-export type OverlayType =
-  | 'circleslash'
-  | 'textbox'
-  | 'checkbox'
-  | 'calendar'
-  | 'signature';
-
-export interface OverlayItem {
-  uid: string;
-  id: string;
-  type: OverlayType;
-  xPct: number;
-  yPct: number;
-  wPct: number;
-  hPct: number;
-  page: number; // 1-based
-  value?: string;
-}
+import type { ConstraintDoc } from '../../core/constraints';
+import type { OverlayItem, OverlayType } from '../../core/pdf/types';
+export type { OverlayItem, OverlayType } from '../../core/pdf/types';
 
 type RenderTaskType = { promise: Promise<unknown>; cancel: () => void };
 
