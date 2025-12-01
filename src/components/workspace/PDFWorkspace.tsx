@@ -2156,6 +2156,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             >
               {isOverlayVisible &&
                 overlays
+                  // 🔹 1) 현재 페이지 것만 렌더링
+                  .filter(o => o.page === currentPage)
+                  // 🔹 2) 뷰어 + satisfactionbox 숨김 (기존 로직 유지)
                   .filter(
                     o => !(readonly && (o as any).type === 'satisfactionbox')
                   )
@@ -2184,6 +2187,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
                     const isSel = selected.includes(ov.uid);
                     const isSquare = isSquareType(ov.type);
+
                     return (
                       <Rnd
                         key={ov.uid}
@@ -2193,22 +2197,20 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                         scale={scale}
                         lockAspectRatio={isSquare ? 1 : undefined}
                         minWidth={isSquare ? 1 : 20}
-                        minHeight={
-                          ov.type === 'textbox' ? 28 : isSquare ? 1 : 20
-                        }
+                        minHeight={ov.type === 'textbox' ? 28 : isSquare ? 1 : 20}
                         enableResizing={
                           isSquare
                             ? false
                             : {
-                                top: true,
-                                right: true,
-                                bottom: true,
-                                left: true,
-                                topRight: true,
-                                bottomRight: true,
-                                bottomLeft: true,
-                                topLeft: true,
-                              }
+                              top: true,
+                              right: true,
+                              bottom: true,
+                              left: true,
+                              topRight: true,
+                              bottomRight: true,
+                              bottomLeft: true,
+                              topLeft: true,
+                            }
                         }
                         onMouseDown={e =>
                           onOverlayMouseDown(e as unknown as MouseEvent, ov.uid)
@@ -2248,6 +2250,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                             const selectedUids = selected.includes(ov.uid)
                               ? selected
                               : [ov.uid];
+
                             const overlaysInPage = overlays.filter(
                               o =>
                                 o.page === currentPage &&

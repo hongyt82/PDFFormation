@@ -67,8 +67,9 @@ export function EditorPage() {
   // 현재 constraint 편집 대상 (페이지, 컴포넌트 id)
   const [constraintSelection, setConstraintSelection] = useState<{
     page: number;
-    primaryId: string; // 대표 id (rule.id 로 쓰일 것)
+    primaryId: string; // 대표 id (rule.id 로 쓰일 것 or "__PAGE_ALL__")
     ids: string[]; // 선택된 전체 id
+    mode: 'rule' | 'page';
   } | null>(null);
 
   // 편집 텍스트 (JSON 형태)
@@ -445,6 +446,7 @@ export function EditorPage() {
                 selectedTool={selectedTool ?? undefined}
                 onPageInfoChange={handlePageInfoChange}
                 scale={pageScale}
+                constraints={constraintDoc} // ← 이름 이걸로 맞춰줘야 PDFWorkspace 쪽이 constraintDoc 사용 가능
                 onOpenConstraintEditor={({ page, overlays }) => {
                   if (!overlays.length) return;
 
@@ -458,6 +460,7 @@ export function EditorPage() {
                     page,
                     primaryId: primary.id,
                     ids,
+                    mode: 'rule',
                   });
 
                   setConstraintEditorText(formatConstraintJson(rule));
@@ -476,18 +479,59 @@ export function EditorPage() {
           onChangeText={setConstraintEditorText}
           onClose={() => setConstraintSelection(null)}
           onRevert={() => {
-            // 되돌리기: 메모리에 있는 rule 다시 불러오기
-            const { page, primaryId } = constraintSelection;
+            if (!constraintSelection) return;
+            const { page, primaryId, mode } = constraintSelection;
+
+            if (mode === 'page') {
+              // 페이지 전체 다시 로드
+              const pageRule = constraintDoc?.pages?.find(p => p.page === page);
+              const pageObj = {
+                page,
+                components: pageRule?.components || [],
+              };
+              setConstraintEditorText(formatConstraintJson(pageObj));
+              return;
+            }
+
+            // 단일 rule 모드
             const rule = ensureComponentRule(page, primaryId);
             setConstraintEditorText(formatConstraintJson(rule));
           }}
           onSave={() => {
-            // 저장: textarea 내용을 constraintDoc에 반영
-            const { page, primaryId } = constraintSelection;
+            if (!constraintSelection) return;
+            const { page, primaryId, mode } = constraintSelection;
+
             try {
               const parsed = JSON.parse(constraintEditorText || '{}') as any;
-              parsed.id = primaryId; // ★ 항상 대표 id 하나만
 
+              if (mode === 'page' && Array.isArray(parsed.components)) {
+                // 🔹 페이지 전체 편집 저장
+                const pageNo = parsed.page ?? page;
+
+                setConstraintDoc(prev => {
+                  const pages = [...prev.pages];
+                  const idx = pages.findIndex(p => p.page === pageNo);
+
+                  const newPageObj = {
+                    page: pageNo,
+                    components: parsed.components || [],
+                  };
+
+                  if (idx === -1) {
+                    pages.push(newPageObj);
+                  } else {
+                    pages[idx] = newPageObj;
+                  }
+
+                  return { ...prev, pages };
+                });
+
+                alert('해당 페이지의 rule 전체가 저장되었습니다.');
+                return;
+              }
+
+              // 🔹 단일 rule 편집 저장 (기존 로직)
+              parsed.id = primaryId; // 항상 대표 id 하나만 사용
               const pageNo = page;
 
               setConstraintDoc(prev => {
@@ -530,35 +574,34 @@ export function EditorPage() {
             }
           }}
           onAppendSelectedIds={() => {
-            // 1) 현재 PDFWorkspace에서 선택된 컴포넌트 ID들 가져오기
+            if (!constraintSelection) return;
+            const { primaryId, ids: prevIds, mode } = constraintSelection;
+
+            // 페이지 전체 모드에서는 복잡하니 일단 막기
+            if (mode === 'page') {
+              alert(
+                '페이지 전체 편집 모드에서는 "선택 추가"를 사용할 수 없습니다.\n개별 rule 을 선택해서 편집해 주세요.'
+              );
+              return;
+            }
+
             const idsFromWs = wsRef.current?.getSelectedOverlayIds?.() ?? [];
-            if (!idsFromWs.length || !constraintSelection) return;
+            if (!idsFromWs.length) return;
 
-            const { primaryId, ids: prevIds } = constraintSelection;
-
-            // 2) 대표 ID + 기존 selection.ids + 방금 선택한 ID들 → 중복 제거해서 합치기
             const mergedIds = Array.from(
               new Set<string>([primaryId, ...prevIds, ...idsFromWs])
             );
 
-            // 3) selection 상태도 갱신
             setConstraintSelection(prev => {
               if (!prev) return prev;
               return { ...prev, ids: mergedIds };
             });
 
-            // 4) textarea 안 JSON에 groupby 자동 세팅
             try {
               const raw = (constraintEditorText || '').trim();
               const base: any = raw ? JSON.parse(raw) : {};
-
-              // 대표 id는 항상 primaryId로 강제
               base.id = primaryId;
-
-              // groupby: [{ id: '...' }, ...] 형식으로 구성
               base.groupby = mergedIds.map(id => ({ id }));
-
-              // 다시 예쁘게 문자열로 넣기
               setConstraintEditorText(formatConstraintJson(base));
             } catch (err) {
               console.error(err);
@@ -596,6 +639,26 @@ export function EditorPage() {
           constraintDoc={constraintDoc}
           onSelectRule={({ page, ruleId, ids }) => {
             const pageRule = constraintDoc?.pages?.find(p => p.page === page);
+
+            // 🔹 1) "이 페이지 전체 rule" 인 경우
+            if (ruleId === '__PAGE_ALL__') {
+              const pageObj = {
+                page,
+                components: pageRule?.components || [],
+              };
+
+              setConstraintSelection({
+                page,
+                primaryId: '__PAGE_ALL__',
+                ids,
+                mode: 'page',
+              });
+
+              setConstraintEditorText(formatConstraintJson(pageObj));
+              return;
+            }
+
+            // 🔹 2) 기존처럼 개별 rule 선택
             const rule = pageRule?.components?.find(
               (c: any) => String(c.id) === ruleId
             );
@@ -605,6 +668,7 @@ export function EditorPage() {
               page,
               primaryId: ruleId,
               ids,
+              mode: 'rule',
             });
 
             setConstraintEditorText(formatConstraintJson(rule));
