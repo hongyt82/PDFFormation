@@ -55,9 +55,9 @@ function getPageFit(
   const s = Math.min(BW / viewportW, BH / viewportH);
   const drawW = viewportW * s;
   const drawH = viewportH * s;
-  const offsetX = (BW - drawW) / 2;
-  const offsetY = (BH - drawH) / 2;
-  return { s, drawW, drawH, offsetX, offsetY };
+
+  // offsetX / offsetY 안 씀 — (0,0)에 바로 그림
+  return { s, drawW, drawH };
 }
 
 // =========================
@@ -770,33 +770,37 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           const page: PDFPageProxy = await pdfDoc.getPage(realPageNo);
           const viewport = page.getViewport({ scale: 1 });
 
+          // 가로/세로 비에 따라 기준 박스 선택
           const isLandscape = viewport.width > viewport.height;
           const BW = isLandscape ? FIXED_H : FIXED_W;
           const BH = isLandscape ? FIXED_W : FIXED_H;
 
-          setPageBox({ w: BW, h: BH });
-          setPageBoxByPage(prev => ({
-            ...prev,
-            [currentPage]: { w: BW, h: BH },
-          }));
-
-          const { s, offsetX, offsetY } = getPageFit(
+          // 🔹 오프셋 없이 스케일 + 실제 그려지는 크기 계산
+          const { s, drawW, drawH } = getPageFit(
             viewport.width,
             viewport.height,
             BW,
             BH
           );
 
-          const dpr = window.devicePixelRatio || 1;
-          canvas.style.width = `${BW}px`;
-          canvas.style.height = `${BH}px`;
-          canvas.width = Math.floor(BW * dpr);
-          canvas.height = Math.floor(BH * dpr);
+          // 🔹 페이지 박스도 drawW/drawH에 맞추기 → 오버레이랑 PDF 둘 다 같은 좌표계
+          setPageBox({ w: drawW, h: drawH });
+          setPageBoxByPage(prev => ({
+            ...prev,
+            [currentPage]: { w: drawW, h: drawH },
+          }));
 
+          const dpr = window.devicePixelRatio || 1;
+          canvas.style.width = `${drawW}px`;
+          canvas.style.height = `${drawH}px`;
+          canvas.width = Math.floor(drawW * dpr);
+          canvas.height = Math.floor(drawH * dpr);
+
+          // 🔹 transform 에 offsetX/offsetY 제거 → (0,0)에 바로 그림
           const task = (page as any).render({
             canvasContext: ctx as any,
             viewport,
-            transform: [s * dpr, 0, 0, s * dpr, offsetX * dpr, offsetY * dpr],
+            transform: [s * dpr, 0, 0, s * dpr, 0, 0],
           }) as any;
           renderTaskRef.current = task as RenderTaskType;
           try {
@@ -1443,9 +1447,28 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     // =================================================================
     //  키보드 단축키
     // =================================================================
+    // =================================================================
+    //  키보드 단축키  (입력필드 포커스 시에는 동작 안 하도록 수정)
+    // =================================================================
     useEffect(() => {
       if (readonly) return;
+
       const onKey = (e: KeyboardEvent) => {
+        // 🔹 0) input / textarea / contentEditable 안이면 건들지 않음
+        const target = e.target as HTMLElement | null;
+        if (target) {
+          const tag = target.tagName;
+          if (
+            tag === 'INPUT' ||
+            tag === 'TEXTAREA' ||
+            tag === 'SELECT' ||
+            target.isContentEditable
+          ) {
+            // 브라우저 기본 단축키(Ctrl+C/V/A/Z 등) 그대로 사용
+            return;
+          }
+        }
+
         const hasCtrl = e.ctrlKey || e.metaKey;
         const hasShift = e.shiftKey;
         const hasAlt = e.altKey;
@@ -1469,7 +1492,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           return;
         }
 
-        // Copy / Paste / Duplicate / Select All / Delete
+        // Copy
         if (hasCtrl && e.key.toLowerCase() === 'c') {
           clipboardRef.current = inPage
             .filter(o => selected.includes(o.uid))
@@ -1478,6 +1501,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           return;
         }
 
+        // Paste
         if (hasCtrl && e.key.toLowerCase() === 'v') {
           const src = clipboardRef.current || [];
           if (src.length === 0) return;
@@ -1506,6 +1530,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           return;
         }
 
+        // Duplicate
         if (hasCtrl && e.key.toLowerCase() === 'd') {
           const src = inPage.filter(o => selected.includes(o.uid));
           if (src.length === 0) return;
@@ -1534,12 +1559,14 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           return;
         }
 
+        // Select All
         if (hasCtrl && e.key.toLowerCase() === 'a') {
           setSelected(inPage.map(o => o.uid));
           e.preventDefault();
           return;
         }
 
+        // Delete
         if (e.key === 'Delete' || e.key === 'Backspace') {
           if (selected.length === 0) return;
           pushUndoSnapshot();
@@ -1549,7 +1576,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           return;
         }
 
-        // 방향키 이동
+        // 방향키 이동 ============================
         const isArrowKey =
           e.key === 'ArrowUp' ||
           e.key === 'ArrowDown' ||
@@ -1563,7 +1590,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         );
         if (!hasSelectedInPage) return;
 
-        // 1) Ctrl 없음 → 현재 페이지 선택만 이동
+        // Ctrl 없음 → 선택된 것만 이동
         if (!hasCtrl) {
           const baseStep = 0.005;
           const altStep = 0.001;
@@ -1610,7 +1637,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           return;
         }
 
-        // 2) Ctrl 있음 → 선택 + 아래줄 + 이후 페이지 전체 이동
+        // Ctrl 있음 → 아래줄 + 이후 페이지 전체 이동
         const coarseStep = 0.02;
         const mediumStep = 0.005;
         const ultraFineStep = 0.001;
@@ -1635,6 +1662,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           e.preventDefault();
         }
       };
+
       window.addEventListener('keydown', onKey);
       return () => window.removeEventListener('keydown', onKey);
     }, [selected, overlays, currentPage, readonly]);
@@ -2197,20 +2225,22 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                         scale={scale}
                         lockAspectRatio={isSquare ? 1 : undefined}
                         minWidth={isSquare ? 1 : 20}
-                        minHeight={ov.type === 'textbox' ? 28 : isSquare ? 1 : 20}
+                        minHeight={
+                          ov.type === 'textbox' ? 28 : isSquare ? 1 : 20
+                        }
                         enableResizing={
                           isSquare
                             ? false
                             : {
-                              top: true,
-                              right: true,
-                              bottom: true,
-                              left: true,
-                              topRight: true,
-                              bottomRight: true,
-                              bottomLeft: true,
-                              topLeft: true,
-                            }
+                                top: true,
+                                right: true,
+                                bottom: true,
+                                left: true,
+                                topRight: true,
+                                bottomRight: true,
+                                bottomLeft: true,
+                                topLeft: true,
+                              }
                         }
                         onMouseDown={e =>
                           onOverlayMouseDown(e as unknown as MouseEvent, ov.uid)

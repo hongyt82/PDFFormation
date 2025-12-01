@@ -608,6 +608,39 @@ export function EditorPage() {
               alert('현재 constraint 텍스트가 올바른 JSON 형식이 아닙니다.');
             }
           }}
+          onDelete={() => {
+            const { page, primaryId, mode } = constraintSelection;
+            if (mode === 'page') {
+              // 페이지 전체 rule 삭제 로직 (원하면 여기 구현)
+              return;
+            }
+            if (
+              !window.confirm(
+                `이 rule을 삭제할까요? (page: ${page}, id: ${primaryId})`
+              )
+            ) {
+              return;
+            }
+            setConstraintDoc(prev => {
+              const pages = [...prev.pages];
+              const pageIdx = pages.findIndex(p => p.page === page);
+              if (pageIdx === -1) return prev;
+
+              const pageRule = pages[pageIdx];
+              const comps = (pageRule.components || []).filter(
+                (c: any) => String(c.id) !== String(primaryId)
+              );
+
+              pages[pageIdx] = {
+                ...pageRule,
+                components: comps,
+              };
+
+              return { ...prev, pages };
+            });
+            setConstraintSelection(null);
+            alert('rule 이 삭제되었습니다.');
+          }}
         />
       )}
 
