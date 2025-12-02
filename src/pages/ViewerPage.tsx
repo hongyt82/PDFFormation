@@ -4,9 +4,9 @@ import { BaseLayout } from '../components/layout/BaseLayout';
 import { ViewerHeader } from '../components/viewer/ViewerHeader';
 import { ViewerFooter } from '../components/viewer/ViewerFooter';
 import {
-  PDFWorkspace,
-  type PDFWorkspaceHandle,
-} from '../components/workspace/PDFWorkspace.tsx';
+  ViewerWorkspace,
+  type ViewerWorkspaceHandle,
+} from '../components/viewer/ViewerWorkspace';
 import type { ConstraintDoc } from '../types/constraints';
 import { PDF_BOUNDARY } from '../lib/boundaryUtils';
 import type { TemplateDoc, OverlayItem } from '../types';
@@ -60,7 +60,7 @@ export function ViewerPage() {
   // PDFWorkspace에서 알려주는 현재/총 페이지
   const [pageInfo, setPageInfo] = useState({ currentPage: 1, totalPages: 0 });
 
-  const wsRef = useRef<PDFWorkspaceHandle | null>(null);
+  const wsRef = useRef<ViewerWorkspaceHandle | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const footerRef = useRef<HTMLDivElement | null>(null);
   const centerRef = useRef<HTMLDivElement | null>(null);
@@ -148,7 +148,7 @@ export function ViewerPage() {
   const handleZoomIn = () => setZoomLevel(prev => Math.min(prev + 10, 200));
   const handleZoomOut = () => setZoomLevel(prev => Math.max(prev - 10, 25));
 
-  // ===== 페이지 이동 (Footer → PDFWorkspace 핸들 호출) =====
+  // ===== 페이지 이동 (Footer → ViewerWorkspace 핸들 호출) =====
   const handlePrevPage = () => wsRef.current?.goPrevPage();
   const handleNextPage = () => wsRef.current?.goNextPage();
   const handlePageChange = (target: number) => wsRef.current?.goToPage(target);
@@ -650,7 +650,7 @@ export function ViewerPage() {
                   (map[pg.page] ||= []).push({
                     uid: `${c.type}-${Date.now()}-${Math.random()}`,
                     id: String(c.id ?? `${pg.page}-${i}`),
-                    type: c.type as SupportedType, // ← 여기서도 타입 확실하게
+                    type: c.type as SupportedType,
                     page: pg.page,
                     xPct,
                     yPct,
@@ -695,9 +695,8 @@ export function ViewerPage() {
                 transformOrigin: 'top center',
               }}
             >
-              <PDFWorkspace
+              <ViewerWorkspace
                 ref={wsRef}
-                readonly
                 scale={pageScale}
                 fileUrl={fileUrl}
                 overlays={overlaysByPage}

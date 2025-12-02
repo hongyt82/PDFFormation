@@ -6,10 +6,10 @@ import type { ToolCategory } from '../components/editor/EditorHeader';
 import { EditorFooter } from '../components/editor/EditorFooter';
 import { ToolPalette } from '../components/editor/ToolPalette';
 import {
-  PDFWorkspace,
-  type PDFWorkspaceHandle,
-  type OverlayType,
-} from '../components/workspace/PDFWorkspace.tsx';
+  EditorWorkspace,
+  type EditorWorkspaceHandle,
+} from '../components/editor/EditorWorkspace';
+import type { OverlayType } from '../components/workspace/PDFWorkspace';
 import { useEditorStore } from '../stores/editorStore';
 import { PDF_BOUNDARY } from '../lib/boundaryUtils';
 import '../styles/editor.css';
@@ -57,12 +57,8 @@ export function EditorPage() {
   } = useEditorStore();
 
   // constraint.json 편집용 상태
-  const {
-    constraintDoc,
-    setConstraintDoc,
-    ensureComponentRule,
-    setRadioGroup,
-  } = useConstraintStore();
+  const { constraintDoc, setConstraintDoc, ensureComponentRule } =
+    useConstraintStore();
 
   // 현재 constraint 편집 대상 (페이지, 컴포넌트 id)
   const [constraintSelection, setConstraintSelection] = useState<{
@@ -75,7 +71,7 @@ export function EditorPage() {
   // 편집 텍스트 (JSON 형태)
   const [constraintEditorText, setConstraintEditorText] = useState('');
 
-  const wsRef = useRef<PDFWorkspaceHandle | null>(null);
+  const wsRef = useRef<EditorWorkspaceHandle | null>(null);
 
   // Header / Footer / Center 높이 측정용
   const headerRef = useRef<HTMLDivElement | null>(null);
@@ -86,7 +82,7 @@ export function EditorPage() {
   const [zoomLevel, setZoomLevel] = useState(100);
   const [pageScale, setPageScale] = useState(1);
 
-  // PDFWorkspace가 알려주는 현재 페이지/총 페이지
+  // Workspace 가 알려주는 현재 페이지/총 페이지
   const [pageInfo, setPageInfo] = useState<{ current: number; total: number }>({
     current: 1,
     total: 0,
@@ -179,6 +175,7 @@ export function EditorPage() {
     ]
   );
 
+  // ===== constraint JSON 저장 =====
   const handleSaveConstraintJson = () => {
     if (!constraintDoc || !constraintDoc.pages.length) {
       alert('저장할 제약 조건 데이터가 없습니다.');
@@ -215,6 +212,7 @@ export function EditorPage() {
     saveAs(blob, fileName);
   };
 
+  // ===== constraint JSON 불러오기 =====
   const handleLoadConstraintJson = (file: File) => {
     const reader = new FileReader();
 
@@ -245,7 +243,7 @@ export function EditorPage() {
           return;
         }
 
-        // 🔍 2) 정말 constraint JSON 같이 생겼는지 한 번 더 체크 (선택 사항)
+        // 🔍 2) 정말 constraint JSON 같이 생겼는지 한 번 더 체크
         const looksLikeConstraint =
           !!obj.docId ||
           obj.pages.some((p: any) =>
@@ -291,7 +289,7 @@ export function EditorPage() {
     togglePersist();
   }, [togglePersist]);
 
-  // PDFWorkspace → EditorPage 로 페이지 정보 전달
+  // Workspace → EditorPage 로 페이지 정보 전달
   const handlePageInfoChange = useCallback(
     ({
       currentPage,
@@ -306,7 +304,7 @@ export function EditorPage() {
     [setCurrentPage]
   );
 
-  // ===== 정렬/간격/크기/초기화 → PDFWorkspaceHandle 연결 =====
+  // ===== 정렬/간격/크기/초기화 → EditorWorkspaceHandle 연결 =====
   const handleAlignLeft = useCallback(() => {
     wsRef.current?.alignLeft();
   }, []);
@@ -347,7 +345,7 @@ export function EditorPage() {
     wsRef.current?.autoDetectGlyphCheckboxes?.();
   }, []);
 
-  // ===== 페이지 이동 (Footer → PDFWorkspace) =====
+  // ===== 페이지 이동 (Footer → Workspace) =====
   const handlePrevPage = useCallback(() => {
     wsRef.current?.goPrevPage();
   }, []);
@@ -438,7 +436,7 @@ export function EditorPage() {
                 transformOrigin: 'top center',
               }}
             >
-              <PDFWorkspace
+              <EditorWorkspace
                 ref={wsRef}
                 readonly={false}
                 isOverlayVisible={isOverlayVisible}
@@ -446,7 +444,7 @@ export function EditorPage() {
                 selectedTool={selectedTool ?? undefined}
                 onPageInfoChange={handlePageInfoChange}
                 scale={pageScale}
-                constraints={constraintDoc} // ← 이름 이걸로 맞춰줘야 PDFWorkspace 쪽이 constraintDoc 사용 가능
+                constraints={constraintDoc} // constraintDoc 그대로 내려보냄
                 onOpenConstraintEditor={({ page, overlays }) => {
                   if (!overlays.length) return;
 
@@ -610,10 +608,14 @@ export function EditorPage() {
           }}
           onDelete={() => {
             const { page, primaryId, mode } = constraintSelection;
+
+            // 페이지 전체 삭제는 일단 보류
             if (mode === 'page') {
-              // 페이지 전체 rule 삭제 로직 (원하면 여기 구현)
+              // 필요하면 여기서 페이지 단위 rule 삭제 구현 가능
+              alert('페이지 전체 rule 삭제는 아직 구현하지 않았습니다.');
               return;
             }
+
             if (
               !window.confirm(
                 `이 rule을 삭제할까요? (page: ${page}, id: ${primaryId})`
@@ -621,6 +623,7 @@ export function EditorPage() {
             ) {
               return;
             }
+
             setConstraintDoc(prev => {
               const pages = [...prev.pages];
               const pageIdx = pages.findIndex(p => p.page === page);
@@ -638,6 +641,7 @@ export function EditorPage() {
 
               return { ...prev, pages };
             });
+
             setConstraintSelection(null);
             alert('rule 이 삭제되었습니다.');
           }}
@@ -648,19 +652,19 @@ export function EditorPage() {
       <button
         type="button"
         className="
-      fixed
-      right-4
-      top-24
-      z-40
-      px-3
-      py-1
-      rounded-full
-      text-[11px]
-      bg-slate-800
-      text-slate-100
-      border border-slate-600
-      hover:bg-slate-700
-    "
+          fixed
+          right-4
+          top-24
+          z-40
+          px-3
+          py-1
+          rounded-full
+          text-[11px]
+          bg-slate-800
+          text-slate-100
+          border border-slate-600
+          hover:bg-slate-700
+        "
         onClick={() => setIsRuleListOpen(prev => !prev)}
       >
         Rule 목록

@@ -1,4 +1,5 @@
-// src/components/editor/PDFWorkspace.tsx
+// src/components/workspace/PDFWorkspace.tsx
+
 import React, {
   useState,
   useEffect,
@@ -16,7 +17,23 @@ import { detectGlyphBoxesInPdf } from '../../lib/pdfGlyphBoxDetector.ts';
 import { BASE_PAGE_WIDTH, BASE_PAGE_HEIGHT } from '../../constants/pageSize.ts';
 import type { ConstraintDoc } from '../../types/constraints';
 
-// ===== Types =====
+// 제약(조건) 관련 공통 로직
+// - constraint 표현식 평가
+// - 특정 컴포넌트의 rule 찾기
+// - status 에 따른 강조 표시
+// - 체크박스 그룹 찾기
+import {
+  getStatusFromConstraints,
+  findComponentRule,
+  highlightOverlayStatus,
+  getCheckboxGroupIds,
+} from '../../lib/constraints/constraintsLogic';
+
+// -----------------------------------------------------------------------------
+// 타입 정의
+// -----------------------------------------------------------------------------
+
+// 에디터/뷰어 공통으로 사용하는 오버레이 타입
 export type OverlayType =
   | 'circleslash'
   | 'textbox'
@@ -24,28 +41,36 @@ export type OverlayType =
   | 'calendar'
   | 'signature';
 
+// 한 개의 오버레이(텍스트박스, 체크박스 등)를 표현하는 데이터 구조
 export interface OverlayItem {
-  uid: string;
-  id: string;
+  uid: string; // React 렌더링 및 선택용 고유 ID (화면에서만 사용)
+  id: string; // 실제 문서에서 사용하는 컴포넌트 ID (2345A001000 이런 형태)
   type: OverlayType;
-  xPct: number;
-  yPct: number;
-  wPct: number;
-  hPct: number;
-  page: number; // 1-based
-  value?: string;
+  xPct: number; // 페이지 기준 X 좌표 (0 ~ 1)
+  yPct: number; // 페이지 기준 Y 좌표 (0 ~ 1)
+  wPct: number; // 페이지 기준 폭 비율 (0 ~ 1)
+  hPct: number; // 페이지 기준 높이 비율 (0 ~ 1)
+  page: number; // 페이지 번호 (1-based)
+  value?: string; // 입력 값 (뷰어 모드에서 사용)
 }
 
 type RenderTaskType = { promise: Promise<unknown>; cancel: () => void };
 
-// 🔹 고정 기본 사이즈 (V1 기준 비율과 호환)
+// PDF 렌더링 기준 고정 사이즈 (V1 기준 비율과 호환되도록 유지)
 const FIXED_W = BASE_PAGE_WIDTH;
 const FIXED_H = BASE_PAGE_HEIGHT;
 
+// 정사각형 비율을 유지해야 하는 타입
 const isSquareType = (t: OverlayType) =>
   t === 'checkbox' || t === 'circleslash';
 
-// 페이지를 BW x BH 박스 안에 균일 스케일로 맞춤
+// pdf.js 의 viewport 크기를 FIXED_W / FIXED_H 안에 맞추기 위한 헬퍼
+// - viewportW / viewportH : pdf.js 가 알려주는 페이지 실제 픽셀 크기
+// - BW / BH               : 우리가 맞추고 싶은 기준 박스 크기
+// 반환값
+//   - s      : 스케일
+//   - drawW  : 실제 캔버스에 그려질 폭
+//   - drawH  : 실제 캔버스에 그려질 높이
 function getPageFit(
   viewportW: number,
   viewportH: number,
@@ -56,111 +81,39 @@ function getPageFit(
   const drawW = viewportW * s;
   const drawH = viewportH * s;
 
-  // offsetX / offsetY 안 씀 — (0,0)에 바로 그림
+  // 좌상단(0,0)에 바로 그림. offsetX / offsetY 는 사용하지 않음.
   return { s, drawW, drawH };
 }
 
-// =========================
-//   Constraint Utilities
-// =========================
+// -----------------------------------------------------------------------------
+// 컴포넌트 Props / Handle 타입
+// -----------------------------------------------------------------------------
 
-function evaluateConstraintExpression(expression: string, value: any): boolean {
-  if (expression === 'default') return true;
-
-  try {
-    // 안전하지 않지만, 제약 평가에는 필요한 방식임
-    // eslint-disable-next-line no-new-func
-    const fn = new Function('value', `return (${expression});`);
-    return fn(value);
-  } catch (e) {
-    console.error('[Constraint] expression 에러:', expression, e);
-    return false;
-  }
-}
-
-function getStatusFromConstraints(constraints: any[], value: any) {
-  for (const c of constraints) {
-    if (evaluateConstraintExpression(c.expression, value)) {
-      return c.status;
-    }
-  }
-  return 'error';
-}
-
-function findComponentRule(constraintDoc: any, page: number, id: string) {
-  if (!constraintDoc) return null;
-  const pageRule = constraintDoc.pages?.find((p: any) => p.page === page);
-  if (!pageRule) return null;
-  return pageRule.components?.find((c: any) => c.id === id) || null;
-}
-
-function highlightOverlayStatus(id: string, status: string) {
-  const el = document.getElementById(`overlay-${id}`);
-  if (!el) return;
-
-  const color =
-    {
-      allow: 'transparent',
-      warning: 'rgba(255, 215, 0, 0.45)',
-      error: 'rgba(255, 0, 0, 0.45)',
-    }[status] || 'transparent';
-
-  el.style.backgroundColor = color;
-}
-
-function getCheckboxGroupIds(
-  constraintDoc: ConstraintDoc | null | undefined,
-  page: number,
-  baseId: string
-): string[] {
-  // constraint 가 없으면 자기 자신만
-  if (!constraintDoc?.pages) return [baseId];
-
-  const pageRule = constraintDoc.pages.find((p: any) => p.page === page);
-  if (!pageRule?.components) return [baseId];
-
-  const comps = pageRule.components;
-  const set = new Set<string>();
-  set.add(baseId);
-
-  for (const rule of comps) {
-    const ids: string[] = [
-      String(rule.id),
-      ...((rule.groupby || []) as any[]).map(g => String(g.id)),
-    ];
-
-    // 🔥 baseId 가 들어 있는 group 들만 모음
-    if (ids.includes(baseId)) {
-      ids.forEach(id => set.add(id));
-    }
-  }
-
-  // union( baseId 가 포함된 group 들 )을 반환
-  return Array.from(set);
-}
-
-// ===== Props/Handle =====
+// 부모(페이지)에서 내려주는 속성들
 export interface PDFWorkspaceProps {
+  // 현재 페이지 / 전체 페이지를 상위에 알려줄 때 사용
   onPageInfoChange?: (info: {
     currentPage: number;
     totalPages: number;
   }) => void;
 
+  // 에디터 모드에서만 의미 있음
   isOverlayVisible?: boolean;
   selectedCategory?: string | null;
   selectedTool?: string | null;
-  readonly?: boolean;
-  scale?: number;
+  readonly?: boolean; // true면 뷰어 모드로 동작
+  scale?: number; // 상위에서 줌(scale)을 적용할 때 사용
 
-  // 뷰어 전용
-  fileUrl?: string;
-  overlays?: Record<number, OverlayItem[]>;
-  logicalPages?: TemplatePage[];
-  currentPage?: number;
-  // 추가: readonly 모드에서 값 바뀌면 상위로 알려줌
+  // 뷰어 모드 전용
+  fileUrl?: string; // 실제 PDF 파일 URL
+  overlays?: Record<number, OverlayItem[]>; // 페이지별 오버레이 (뷰어에서 내려줌)
+  logicalPages?: TemplatePage[]; // 논리 페이지(가상 페이지 포함)
+  currentPage?: number; // 외부에서 페이지를 직접 지정할 때 사용
+
+  // 뷰어 모드에서 값이 변경됐을 때 상위로 올려주기 위한 콜백
   onOverlaysChange?: (page: number, items: OverlayItem[]) => void;
 
-  // 에디터 모드에서 오버레이 우클릭 시 constraint 편집기 열기
+  // 에디터 모드에서 오버레이를 우클릭했을 때 제약 편집 패널을 열기 위한 콜백
   onOpenConstraintEditor?: (payload: {
     page: number;
     overlays: OverlayItem[];
@@ -170,8 +123,9 @@ export interface PDFWorkspaceProps {
   constraints?: ConstraintDoc | null;
 }
 
+// 외부로 노출되는 메서드 모음
 export interface PDFWorkspaceHandle {
-  // 파일/JSON
+  // 파일/JSON 관련
   loadPdfFile: (file: File) => void;
   restoreFromJson: (file: File) => Promise<void>;
   downloadJson: () => void;
@@ -183,6 +137,7 @@ export interface PDFWorkspaceHandle {
   clearPage: () => void;
   clearAll: () => void;
 
+  // 정렬 관련
   alignLeft: () => void;
   alignHCenter: () => void;
   alignRight: () => void;
@@ -192,13 +147,14 @@ export interface PDFWorkspaceHandle {
   distributeHorizontally: () => void;
   distributeVertically: () => void;
 
+  // 크기 조절
   resizeSelectedPlus: () => void;
   resizeSelectedMinus: () => void;
 
   // 선택 + 아래줄 + 이후 페이지 전체 이동
   shiftBelowAndNext: (deltaXPct: number, deltaYPct: number) => void;
 
-  // □ 글리프 기반 체크박스 자동 배치
+  // 글리프(□, ☐) 기반 체크박스 자동 배치
   autoDetectGlyphCheckboxes: () => Promise<void>;
 
   // 페이지 이동
@@ -207,15 +163,19 @@ export interface PDFWorkspaceHandle {
   goToPage: (page: number) => void;
   getPageInfo: () => { currentPage: number; totalPages: number };
 
-  // ✅ 선택된 오버레이들의 컴포넌트 ID 목록
+  // 현재 선택된 오버레이들의 컴포넌트 ID 목록
   getSelectedOverlayIds: () => string[];
 
+  // 현재 적용 중인 constraint 문서 (에디터에서 참조할 수 있도록 노출)
   constraints?: any | null;
 }
 
-// ======================================================================
-//  PDFWorkspace (에디터 + 뷰어 겸용)
-// ======================================================================
+// ============================================================================
+// PDFWorkspace (에디터 + 뷰어 공용 컴포넌트)
+// - 에디터 모드 : readonly=false
+// - 뷰어 모드   : readonly=true
+//   → ViewerWorkspace.tsx 에서 readonly 고정으로 감싸서 사용
+// ============================================================================
 export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
   (props, ref) => {
     const {
@@ -231,28 +191,30 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       constraints,
     } = props;
 
+    // 뷰어 모드에서 상위에서 내려준 overlays(페이지별)를 참조
     const overlaysByPage = props.overlays;
 
-    // 🔹 제약 JSON
+    // 제약 JSON 문서 (뷰어/에디터 공통으로 사용)
     const constraintDoc = constraints;
 
-    // =================================================================
-    //  readonly 뷰어에서 값 변경 시 상위로 반영하는 헬퍼
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // readonly(뷰어) 모드에서 값 변경 시 상위로 sync 하기 위한 래퍼
+    //   - 에디터 모드는 setOverlays 만 사용
+    //   - 뷰어 모드는 setOverlays + pendingSyncRef 를 통해 상위로 값 전달
+    // -------------------------------------------------------------------------
     const [overlays, setOverlays] = useState<OverlayItem[]>([]);
     const pendingSyncRef = useRef<OverlayItem[] | null>(null);
 
     const updateOverlaysReadonly = (
       updater: (prev: OverlayItem[]) => OverlayItem[]
     ) => {
-      // 에디터 모드에서는 기존처럼 바로 setOverlays 만
+      // 에디터 모드에서는 그냥 state만 바꾼다.
       if (!readonly) {
         setOverlays(updater);
         return;
       }
 
-      // 뷰어 모드에서는 일단 local state만 바꾸고,
-      // 부모로 올려보낼 값은 pendingSyncRef에 저장해 둔다.
+      // 뷰어 모드에서는 state + 상위 sync 둘 다 고려
       setOverlays(prev => {
         const next = updater(prev);
         pendingSyncRef.current = next;
@@ -260,13 +222,21 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       });
     };
 
-    // =================================================================
-    //  제약 적용 유틸 (뷰어 전용)
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 제약 적용 유틸 (뷰어 모드에서 값이 바뀔 때마다 호출)
+    //
+    // 흐름:
+    // 1) constraintDoc 에서 (page, id) 기준 rule 조회
+    // 2) constraints 배열을 돌면서 status 결정
+    // 3) 상태에 따라 overlay DOM 에 배경색 표시
+    // 4) rule.events 가 있으면, onStatus 조건을 만족하는 이벤트들 실행
+    //    - targetId / targetValue 기반으로 다른 필드 값도 변경
+    //    - 해당 타겟 필드에도 제약이 있으면 다시 평가
+    // -------------------------------------------------------------------------
     const applyConstraintsForOverlay = (uid: string, rawValue: string) => {
       if (!constraintDoc) return;
 
-      // uid 로 현재 overlay 찾기
+      // uid로 실제 overlay 찾기
       const ov = overlays.find(o => o.uid === uid);
       if (!ov) return;
 
@@ -278,7 +248,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         rawValue
       );
 
-      // 배경색 표시
+      // 상태에 따라 배경 표시 (allow / warning / error)
       highlightOverlayStatus(ov.id, status);
 
       // 이벤트 처리
@@ -286,17 +256,18 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       if (!Array.isArray(events)) return;
 
       events.forEach((ev: any) => {
+        // 현재 status 와 onStatus 가 일치하는 이벤트만 실행
         if (ev.onStatus !== status) return;
 
         const targetValue = String(ev.targetValue ?? '');
 
-        // 타겟 필드 value 변경
+        // 타겟 컴포넌트 값 변경
         updateOverlaysReadonly(prev =>
           prev.map(o => {
             if (o.page === ov.page && o.id === ev.targetId) {
               let val = String(ev.targetValue ?? '');
 
-              // 🔥 체크박스 자동 변환
+              // 체크박스의 경우 1/0 을 y/n 으로 자동 변환
               if (o.type === 'checkbox') {
                 if (val === '1') val = 'y';
                 if (val === '0') val = 'n';
@@ -308,7 +279,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           })
         );
 
-        // 타겟에도 제약 있으면 연쇄 평가
+        // 타겟 컴포넌트에도 제약이 있다면 이어서 평가
         const targetRule = findComponentRule(
           constraintDoc,
           ov.page,
@@ -324,7 +295,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       });
     };
 
-    // ====== PDF 로딩 상태 ======
+    // -------------------------------------------------------------------------
+    // PDF / 페이지 / 캔버스 관련 상태
+    // -------------------------------------------------------------------------
     const [file, setFile] = useState<File | null>(null);
     const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
     const [numPages, setNumPages] = useState(0);
@@ -332,18 +305,21 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const renderTaskRef = useRef<RenderTaskType | null>(null);
 
-    // 현재 페이지 카드(프레임) 크기
+    // 현재 페이지의 "화면상 카드(프레임)" 크기
+    // (줌 전 기준. 실제 화면에서는 상위에서 scale 로 다시 줄여서 보여줌)
     const [pageBox, setPageBox] = useState<{ w: number; h: number }>({
       w: FIXED_W,
       h: FIXED_H,
     });
 
-    // 페이지별 프레임 크기 (JSON width/height와 1:1 대응)
+    // 페이지별 프레임 크기 (JSON width/height 와 1:1 대응)
     const [pageBoxByPage, setPageBoxByPage] = useState<
       Record<number, { w: number; h: number }>
     >({});
 
-    // ====== 메타 / 채번 ======
+    // -------------------------------------------------------------------------
+    // 문서 메타 / ID 채번 관련 상태
+    // -------------------------------------------------------------------------
     const [docKey, setDocKey] = useState('2345A');
     const seqRef = useRef({
       circleslash: 1000,
@@ -352,13 +328,18 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       calendar: 4000,
       signature: 5000,
     });
+
     const [meta, setMeta] = useState({
       creationDate: '',
       user: 'admin',
       department: '경영팀',
     });
 
-    // ====== Undo / Redo ======
+    // -------------------------------------------------------------------------
+    // Undo / Redo
+    //   - overlays 전체 스냅샷을 스택으로 관리
+    //   - 큰 작업(추가/삭제/이동/크기조정 등) 전에 pushUndoSnapshot 호출
+    // -------------------------------------------------------------------------
     const undoStack = useRef<OverlayItem[][]>([]);
     const redoStack = useRef<OverlayItem[][]>([]);
     const dragUndoSnapshotRef = useRef<OverlayItem[] | null>(null);
@@ -395,16 +376,19 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       setOverlays(nextSnap.map(o => ({ ...o })));
     };
 
-    // ====== 편집 전용 상태 ======
+    // -------------------------------------------------------------------------
+    // 에디터 모드에서만 사용하는 상태 (선택, 드래그, 마퀴 등)
+    // -------------------------------------------------------------------------
     const innerRef = useRef<HTMLDivElement | null>(null);
     const [selected, setSelected] = useState<string[]>([]);
     const [isMarquee, setIsMarquee] = useState(false);
     const [marquee, setMarquee] = useState({ x: 0, y: 0, w: 0, h: 0 });
     const marqueeStartRef = useRef<{ x: number; y: number } | null>(null);
 
+    // 여러 컴포넌트를 한번에 드래그하는 상태 (Ctrl + 드래그 포함)
     const groupDragRef = useRef<{
       active: boolean;
-      cascade: boolean; // Ctrl 드래그 전체 이동 모드
+      cascade: boolean; // true면 Ctrl 드래그: 아래줄/다음 페이지까지 연쇄 이동
       anchorUid: string | null;
       startPxByUid: Record<string, { x: number; y: number }>;
       startAnchorPx: { x: number; y: number } | null;
@@ -420,23 +404,28 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       lastDy: 0,
     });
 
+    // 복사/붙여넣기용 클립보드
     const clipboardRef = useRef<OverlayItem[] | null>(null);
 
-    // ====== pdf.js worker 설정 ======
+    // -------------------------------------------------------------------------
+    // pdf.js worker 설정 (앱 전체에서 한번만 설정되어도 되지만, 여기서 보정)
+    // -------------------------------------------------------------------------
     useEffect(() => {
       (pdfjsLib as any).GlobalWorkerOptions.workerSrc = workerSrc;
     }, []);
 
-    // ====== 외부 currentPage props 변화 (뷰어용) ======
+    // -------------------------------------------------------------------------
+    // 외부에서 currentPage 값을 바꿔주었을 때 (뷰어에서 사용)
+    // -------------------------------------------------------------------------
     useEffect(() => {
       if (typeof externalPage === 'number') {
         setCurrentPage(externalPage);
       }
     }, [externalPage]);
 
-    // =================================================================
-    //  공통 유틸 함수들
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 공통 유틸 함수들
+    // -------------------------------------------------------------------------
     const genMeta = () => {
       const now = new Date();
       const z = (n: number) => String(n).padStart(2, '0');
@@ -449,6 +438,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       };
     };
 
+    // type, page 기준으로 새 컴포넌트 ID 생성
     const nextId = (type: OverlayType, page: number) => {
       const cur = ++(seqRef.current as any)[type];
       const p = String(page).padStart(3, '0');
@@ -456,7 +446,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       return `${docKey}${p}${c}`.slice(0, 12);
     };
 
-    // 현재 페이지(또는 특정 페이지)의 width/height 얻기
+    // 특정 페이지의 width/height 조회
+    // - JSON 에서 page마다 width, height 를 따로 가질 수 있으므로,
+    //   pageBoxByPage 에 저장된 값을 우선 사용
     const getPageSize = (page?: number) => {
       const p = page ?? currentPage;
       return pageBoxByPage[p] || pageBox;
@@ -464,15 +456,20 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
     const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
+    // 현재 전체 페이지 수
+    // - 뷰어(논리 페이지 기반)일 경우 logicalPages 길이
+    // - 에디터(PDF 기준)일 경우 pdfDoc.numPages
     const getTotalPagesInternal = () =>
       readonly && Array.isArray(logicalPages) && logicalPages.length > 0
         ? logicalPages.length
         : (pdfDoc?.numPages ?? numPages);
 
+    // 현재 페이지에서 선택된 오버레이들
     const selectedInPage = () =>
       overlays.filter(o => o.page === currentPage && selected.includes(o.uid));
 
-    // 오버레이(페이지 기준 좌표 -> px)
+    // OverlayItem 을 페이지 내 실제 px 좌표/크기로 변환
+    // - 렌더링/드래그 계산에 사용
     const toPx = (ov: OverlayItem) => {
       const { w: PW, h: PH } = getPageSize(ov.page);
       const w = ov.wPct * PW;
@@ -486,9 +483,12 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       return { x, y, w, h };
     };
 
-    // =================================================================
-    //  선택 + 아래줄 + 이후 페이지 전체 이동 (키보드 + Ctrl 드래그)
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 선택 + 아래줄 + 이후 페이지 전체 이동
+    //
+    // - 기준: 현재 페이지에서 선택된 것들의 최소 yPct (anchorY)
+    // - 현재 페이지에서 anchorY 이하 + 이후 페이지의 모든 컴포넌트에 delta 적용
+    // -------------------------------------------------------------------------
     const shiftBelowAndNext = (deltaXPct: number, deltaYPct: number) => {
       if (readonly) return;
 
@@ -506,19 +506,23 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
           if (!isOnCurrentAndBelow && !isOnLaterPage) return o;
 
+          // X 이동
           let x = o.xPct + deltaXPct;
           const maxX = 1 - o.wPct;
           x = Math.max(0, Math.min(maxX, x));
 
+          // Y 이동 (페이지 넘어가는 경우 처리)
           let y = o.yPct + deltaYPct;
           let page = o.page;
 
           if (deltaYPct > 0) {
+            // 아래로 이동하다가 페이지를 넘어갈 경우
             while (y + o.hPct > 1 && page < totalPages) {
               y -= 1;
               page += 1;
             }
           } else if (deltaYPct < 0) {
+            // 위로 올라가면서 이전 페이지로 넘어가는 경우
             while (y < 0 && page > 1) {
               y += 1;
               page -= 1;
@@ -538,9 +542,11 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       );
     };
 
-    // =================================================================
-    //  텍스트 글리프(□/☐) 기반 체크박스 자동 감지
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 글리프(□, ☐) 기반 체크박스 자동 감지
+    // - pdfGlyphBoxDetector 를 이용해서 PDF 내 텍스트를 분석
+    // - 감지된 위치에 checkbox 오버레이를 자동으로 생성
+    // -------------------------------------------------------------------------
     const autoDetectGlyphCheckboxes = async () => {
       if (!pdfDoc || readonly) return;
 
@@ -573,7 +579,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           );
           if (exists) continue;
 
-          // 기본 크기
           const newW = b.wPct;
           const newH = b.hPct;
           const cx = b.xPct + b.wPct / 2;
@@ -583,20 +588,19 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           let adjY = 0;
 
           if (b.hPct < 0.015) {
-            // 작은 박스인 경우 → 더 왼쪽/위로 보정
+            // 작은 박스인 경우 → 글리프 위치 보정
             adjX = -0.003;
             adjY = -0.0035;
           } else if (b.hPct <= 0.017) {
-            // 중간 박스
+            // 중간 박스 (보정 거의 없음)
             adjX = -0.0;
             adjY = -0.0;
           } else {
-            // 큰 박스
+            // 큰 박스 (현재는 별도 보정 없음)
             adjX = -0.0;
             adjY = -0.0;
           }
 
-          // 적용
           let x = cx - newW / 2 + adjX;
           let y = cy - newH / 2 + adjY;
 
@@ -623,9 +627,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       });
     };
 
-    // =================================================================
-    //  PDF 로드 1) 에디터 : File 기준
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // PDF 로드 1) 에디터 : File 객체 기준
+    // -------------------------------------------------------------------------
     useEffect(() => {
       if (!file) {
         if (!fileUrl) {
@@ -671,9 +675,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       reader.readAsArrayBuffer(file);
     }, [file, fileUrl]);
 
-    // =================================================================
-    //  PDF 로드 2) 뷰어 : fileUrl 기준
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // PDF 로드 2) 뷰어 : fileUrl 기준
+    // -------------------------------------------------------------------------
     useEffect(() => {
       if (!fileUrl) return;
 
@@ -726,9 +730,13 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       void loadFromUrl();
     }, [fileUrl]);
 
-    // =================================================================
-    //  현재 페이지 렌더링 (PDF만 담당, 오버레이는 페이지 좌표 기준)
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 현재 페이지 PDF 렌더링
+    //
+    // - 실제 PDF 페이지가 있는 경우 : pdf.js 로 캔버스에 그린다.
+    // - 논리 페이지가지만, 실제 PDF 페이지가 없으면(가상 페이지)
+    //   흰 배경만 채운 빈 페이지를 만든다.
+    // -------------------------------------------------------------------------
     useEffect(() => {
       if (!pdfDoc) return;
 
@@ -766,16 +774,15 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           mappedNo ?? Math.min(Math.max(currentPage, 1), pdfDoc.numPages);
 
         if (!isVirtual) {
-          // === 실제 PDF 페이지 ===
+          // 실제 PDF 페이지 렌더링
           const page: PDFPageProxy = await pdfDoc.getPage(realPageNo);
           const viewport = page.getViewport({ scale: 1 });
 
-          // 가로/세로 비에 따라 기준 박스 선택
+          // 가로/세로 비율에 따라 기준 박스를 다르게 사용
           const isLandscape = viewport.width > viewport.height;
           const BW = isLandscape ? FIXED_H : FIXED_W;
           const BH = isLandscape ? FIXED_W : FIXED_H;
 
-          // 🔹 오프셋 없이 스케일 + 실제 그려지는 크기 계산
           const { s, drawW, drawH } = getPageFit(
             viewport.width,
             viewport.height,
@@ -783,7 +790,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             BH
           );
 
-          // 🔹 페이지 박스도 drawW/drawH에 맞추기 → 오버레이랑 PDF 둘 다 같은 좌표계
+          // 페이지 박스 크기 갱신 (오버레이와 동일한 좌표계 사용)
           setPageBox({ w: drawW, h: drawH });
           setPageBoxByPage(prev => ({
             ...prev,
@@ -796,7 +803,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           canvas.width = Math.floor(drawW * dpr);
           canvas.height = Math.floor(drawH * dpr);
 
-          // 🔹 transform 에 offsetX/offsetY 제거 → (0,0)에 바로 그림
+          // transform 의 마지막 두 인자(offsetX, offsetY)는 0으로 유지
           const task = (page as any).render({
             canvasContext: ctx as any,
             viewport,
@@ -811,7 +818,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             renderTaskRef.current = null;
           }
         } else {
-          // === 가상 페이지 ===
+          // 논리 페이지는 있으나 실제 PDF 페이지가 없는 경우(가상 페이지)
           const W = (lp as any)?.width || FIXED_W;
           const H = (lp as any)?.height || FIXED_H;
           const isLandscape = W > H;
@@ -852,23 +859,26 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       };
     }, [pdfDoc, currentPage, readonly, logicalPages]);
 
-    // =================================================================
-    //  상위(Page)에 현재 페이지/총 페이지 전달
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 상위 컴포넌트 (EditorPage / ViewerPage) 에 현재 페이지 / 전체 페이지 전달
+    // -------------------------------------------------------------------------
     useEffect(() => {
       const total = getTotalPagesInternal();
       onPageInfoChange?.({ currentPage, totalPages: total });
     }, [currentPage, numPages, onPageInfoChange, readonly, logicalPages]);
 
-    // =================================================================
-    //  뷰어 : JSON 오버레이 적용
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 뷰어 : 상위에서 내려주는 overlaysByPage 를 현재 페이지 기준으로 반영
+    // -------------------------------------------------------------------------
     useEffect(() => {
       if (!readonly || !overlaysByPage) return;
       const list = overlaysByPage[currentPage] ?? [];
       setOverlays(list.map(o => ({ ...o })));
     }, [readonly, overlaysByPage, currentPage]);
 
+    // -------------------------------------------------------------------------
+    // 뷰어 : 내부 state 변경 내용을 상위(onOverlaysChange)로 전달
+    // -------------------------------------------------------------------------
     useEffect(() => {
       if (!readonly) return;
       if (!onOverlaysChange) return;
@@ -876,20 +886,18 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       const data = pendingSyncRef.current;
       if (!data) return;
 
-      // 현재 페이지 것만 올려보내면 됨
       const pageItems = data.filter(o => o.page === currentPage);
       onOverlaysChange(
         currentPage,
         pageItems.map(o => ({ ...o }))
       );
 
-      // 한번 보내고 나면 비워둠
       pendingSyncRef.current = null;
     }, [overlays, readonly, currentPage, onOverlaysChange]);
 
-    // =================================================================
-    //  위치/크기 조정 헬퍼 (페이지 사이즈 기준으로 변경)
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 위치/크기 조정 헬퍼 (페이지 사이즈 기반)
+    // -------------------------------------------------------------------------
     const applyRect = (
       uid: string,
       left: number,
@@ -946,9 +954,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       );
     };
 
-    // =================================================================
-    //  overlay 추가/삭제
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 오버레이 추가/삭제
+    // -------------------------------------------------------------------------
     const addOverlay = (type: OverlayType) => {
       if (readonly) return;
       if (!pdfDoc) return;
@@ -1003,13 +1011,12 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       setOverlays([]);
     };
 
-    // =================================================================
-    //  JSON 저장/로드  (페이지 width/height 기준으로 통일)
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // JSON 저장/로드 (페이지 width/height 포함하여 통일된 포맷 유지)
+    // -------------------------------------------------------------------------
     const buildJson = () => {
       if (!pdfDoc) return null;
 
-      // 날짜 문자열 포맷 (기존 creationDate 만드는 방식 그대로 재사용)
       const now = new Date();
       const z = (n: number) => String(n).padStart(2, '0');
       const nowStr = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(
@@ -1019,29 +1026,24 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       const createDate = meta.creationDate || nowStr;
 
       const out: any = {
-        // 상단 공통 메타
-        createDate, // 원장 가져와서 시작한 날짜
-        updateDate: nowStr, // 최종 서식 저장 시점
-        startDate: '0000-00-00 00:00:00', // 템플릿 검수 시작 (우리 쪽에선 기본값)
-        endDate: '0000-00-00 00:00:00', // 템플릿 검수 완료 (우리 쪽에선 기본값)
-        logVersion: 0, // 수정 버전 (우선 0으로 고정)
+        createDate,
+        updateDate: nowStr,
+        startDate: '0000-00-00 00:00:00',
+        endDate: '0000-00-00 00:00:00',
+        logVersion: 0,
 
-        // 문서 정보 (에디터에서는 일단 기본값 / 빈값)
         doc: {
-          id: '', // 문서 id (추후 서버/모바일에서 세팅)
-          publishId: '', // 문서 사용 id
-          name: '', // 예: "주기-2345A" / "정기-2345A"
-          doc_type: '', // "주기" or "정기" 등
+          id: '',
+          publishId: '',
+          name: '',
+          doc_type: '',
         },
 
-        // 부서 (기존 meta.department 그대로 사용)
         department: meta.department || '경영팀',
 
-        // 페이지 리스트
         pages: [] as any[],
       };
 
-      // 페이지별 컴포넌트
       for (let p = 1; p <= numPages; p++) {
         const items = overlays.filter(o => o.page === p);
         const PB = pageBoxByPage[p] || { w: FIXED_W, h: FIXED_H };
@@ -1107,14 +1109,14 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           return;
         }
 
-        // 제약 JSON처럼 생긴 경우 걸러내기
+        // 제약 JSON처럼 보이는 경우 방지
         const firstPage = obj.pages[0];
         const firstComp = firstPage?.components?.[0];
 
         const looksLikeConstraint =
           (!!obj.docId && !obj.doc) ||
           (firstComp &&
-            !firstComp.type && // 템플릿 컴포넌트는 type 필수
+            !firstComp.type &&
             (firstComp.constraints || firstComp.events || firstComp.groupby));
 
         if (looksLikeConstraint) {
@@ -1168,19 +1170,21 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       }
     };
 
-    // =================================================================
-    //  뷰어용 값 입력 컨트롤
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 뷰어용 값 입력 컨트롤
+    //   - readonly 모드에서만 의미 있음
+    //   - 값이 변경되면 updateOverlaysReadonly → applyConstraintsForOverlay 순서로 호출
+    // -------------------------------------------------------------------------
     const setCheckbox = (uid: string, checked: boolean) => {
       const value = checked ? 'y' : 'n';
 
       updateOverlaysReadonly(prev => {
-        // 1) 클릭된 체크박스 값 먼저 반영
+        // 1) 클릭된 체크박스 값 반영
         let next = prev.map(o => (o.uid === uid ? { ...o, value } : o));
 
         const target = prev.find(o => o.uid === uid);
 
-        // 2) y로 켜졌고, checkbox 이고, constraintDoc 이 있을 때만 그룹 처리
+        // 2) 체크박스 그룹 제약이 있는 경우 (단일 선택 보장)
         if (
           value === 'y' &&
           target &&
@@ -1194,7 +1198,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           );
 
           if (groupIds.length > 1) {
-            // 같은 페이지 + 같은 그룹 + 나 자신 제외 → 전부 n 으로 변경
+            // 같은 페이지 + 같은 그룹 + 자신 제외 → 나머지 모두 'n'
             next = next.map(o => {
               if (
                 o.page === target.page &&
@@ -1212,7 +1216,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         return next;
       });
 
-      // 기존 제약 평가
       applyConstraintsForOverlay(uid, value);
     };
 
@@ -1239,7 +1242,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         prev.map(o => (o.uid === uid ? { ...o, value } : o))
       );
 
-      // 🔹 제약 적용
       applyConstraintsForOverlay(uid, value);
     };
 
@@ -1272,9 +1274,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       input.click();
     };
 
-    // =================================================================
-    //  편집용 마우스 핸들러 (페이지 전체 기준)
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 편집용 마우스 핸들러 (페이지 전체 기준 좌표 사용)
+    // -------------------------------------------------------------------------
     const onInnerMouseDown: React.MouseEventHandler<HTMLDivElement> = e => {
       if (readonly) return;
       if (!innerRef.current) return;
@@ -1382,6 +1384,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       const dy = d.y - st.startAnchorPx.y;
 
       if (st.cascade) {
+        // Ctrl 드래그 모드: 아래줄 + 이후 페이지 전체 이동
         const deltaDx = dx - st.lastDx;
         const deltaDy = dy - st.lastDy;
         if (deltaDx === 0 && deltaDy === 0) return;
@@ -1397,6 +1400,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         return;
       }
 
+      // 일반 드래그: 선택된 요소들만 이동
       const sel = selected.includes(uid) ? selected : [uid];
 
       setOverlays(prev =>
@@ -1444,17 +1448,15 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       };
     };
 
-    // =================================================================
-    //  키보드 단축키
-    // =================================================================
-    // =================================================================
-    //  키보드 단축키  (입력필드 포커스 시에는 동작 안 하도록 수정)
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 키보드 단축키
+    //   - input/textarea/contentEditable 에 포커스가 있을 때는 동작하지 않게 처리
+    // -------------------------------------------------------------------------
     useEffect(() => {
       if (readonly) return;
 
       const onKey = (e: KeyboardEvent) => {
-        // 🔹 0) input / textarea / contentEditable 안이면 건들지 않음
+        // 입력 필드에서의 기본 단축키(Ctrl+C/V/Z 등)는 그대로 사용
         const target = e.target as HTMLElement | null;
         if (target) {
           const tag = target.tagName;
@@ -1464,7 +1466,6 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             tag === 'SELECT' ||
             target.isContentEditable
           ) {
-            // 브라우저 기본 단축키(Ctrl+C/V/A/Z 등) 그대로 사용
             return;
           }
         }
@@ -1576,7 +1577,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           return;
         }
 
-        // 방향키 이동 ============================
+        // 방향키 이동
         const isArrowKey =
           e.key === 'ArrowUp' ||
           e.key === 'ArrowDown' ||
@@ -1590,7 +1591,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         );
         if (!hasSelectedInPage) return;
 
-        // Ctrl 없음 → 선택된 것만 이동
+        // Ctrl 없음 → 선택된 것들만 미세 이동
         if (!hasCtrl) {
           const baseStep = 0.005;
           const altStep = 0.001;
@@ -1667,9 +1668,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       return () => window.removeEventListener('keydown', onKey);
     }, [selected, overlays, currentPage, readonly]);
 
-    // =================================================================
-    //  정렬/분배 + 크기 조정 (페이지 사이즈 기준)
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 정렬/분배 + 크기 조정 (페이지 사이즈 기반)
+    // -------------------------------------------------------------------------
     const alignLeft = () => {
       if (readonly) return;
       const items = selectedInPage();
@@ -1823,6 +1824,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           const PB = getPageSize(o.page);
 
           if (isSquareType(o.type)) {
+            // 정사각형 타입은 가로/세로를 같은 비율로 수정
             const s = Math.min(o.wPct, o.hPct);
             let newS = s * factor;
 
@@ -1839,7 +1841,8 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             return { ...o, xPct: nx, yPct: ny, wPct: newS, hPct: newS };
           }
 
-          const r = toPx(o); // 페이지 기준 px
+          // 일반 타입은 가로/세로 각각 factor 를 곱하고 중앙 기준으로 확대/축소
+          const r = toPx(o);
           let newW = r.w * factor;
           let newH = r.h * factor;
 
@@ -1867,7 +1870,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       );
     };
 
-    // 문서키 변경
+    // 문서 키 변경 (2345A 이런 값)
     const changeDocKey = () => {
       const key = prompt('문서키(4~5자리 영숫자):', docKey) || docKey;
       const v = (key.match(/[A-Za-z0-9]+/g)?.join('') || docKey).slice(0, 5);
@@ -1882,9 +1885,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       alert(`문서키=${v} / 채번 초기화됨`);
     };
 
-    // =================================================================
-    //  페이지 이동
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 페이지 이동
+    // -------------------------------------------------------------------------
     const goPrevPage = () => {
       setCurrentPage(p => Math.max(1, p - 1));
     };
@@ -1903,9 +1906,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       totalPages: getTotalPagesInternal(),
     });
 
-    // =================================================================
-    //  외부 ref 메서드
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 외부 ref 로 노출되는 메서드들
+    // -------------------------------------------------------------------------
     useImperativeHandle(ref, () => ({
       loadPdfFile: (f: File) => {
         setFile(f);
@@ -1940,15 +1943,15 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         selected
           .map(uid => overlays.find(o => o.uid === uid)?.id)
           .filter((id): id is string => !!id),
-      // 🔹 여기서 실제로 constraintDoc 노출
       constraints: constraintDoc ?? null,
     }));
 
-    // =================================================================
-    //  렌더용 오버레이 컨텐츠
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 오버레이 내부에 실제로 렌더링할 콘텐츠 (에디터/뷰어 분기)
+    // -------------------------------------------------------------------------
     const renderOverlayContent = (ov: OverlayItem) => {
       if (readonly) {
+        // 뷰어 모드 : 실제 입력 컴포넌트 렌더링
         switch (ov.type) {
           case 'textbox':
             return (
@@ -2070,6 +2073,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
         }
       }
 
+      // 에디터 모드 : 타입별로 단순한 placeholder UI만 보여줌
       const base: React.CSSProperties = {
         width: '100%',
         height: '100%',
@@ -2141,9 +2145,9 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       }
     };
 
-    // =================================================================
-    //  실제 렌더
-    // =================================================================
+    // -------------------------------------------------------------------------
+    // 실제 렌더링
+    // -------------------------------------------------------------------------
     return (
       <div className="w-full flex items-center justify-center">
         {pdfDoc ? (
@@ -2158,6 +2162,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               border: '1px solid rgba(148,163,184,0.6)',
             }}
           >
+            {/* PDF 캔버스 */}
             <canvas
               ref={canvasRef}
               style={{
@@ -2168,7 +2173,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               }}
             />
 
-            {/* 오버레이/선택 영역은 페이지 전체 기준 */}
+            {/* 오버레이 / 선택 영역 (캔버스 위에 얹음) */}
             <div
               ref={innerRef}
               style={{
@@ -2184,17 +2189,18 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
             >
               {isOverlayVisible &&
                 overlays
-                  // 🔹 1) 현재 페이지 것만 렌더링
+                  // 현재 페이지 것만 렌더링
                   .filter(o => o.page === currentPage)
-                  // 🔹 2) 뷰어 + satisfactionbox 숨김 (기존 로직 유지)
+                  // 뷰어 + satisfactionbox 숨김 (기존 로직 유지)
                   .filter(
                     o => !(readonly && (o as any).type === 'satisfactionbox')
                   )
                   .map(ov => {
                     const r = toPx(ov);
 
+                    // 뷰어 모드: 드래그/리사이즈 없이 값 입력만 가능
                     if (readonly) {
-                      const FIX_OFFSET = 0; // 필요하면 조정
+                      const FIX_OFFSET = 0;
                       return (
                         <div
                           key={ov.uid}
@@ -2213,6 +2219,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                       );
                     }
 
+                    // 에디터 모드: Rnd 로 드래그/리사이즈 가능
                     const isSel = selected.includes(ov.uid);
                     const isSquare = isSquareType(ov.type);
 
@@ -2301,7 +2308,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                     );
                   })}
 
-              {/* 뷰어 전용 attachments (논리 페이지 좌표) */}
+              {/* 뷰어 전용 attachments (논리 페이지 좌표 기준) */}
               {readonly &&
                 logicalPages &&
                 logicalPages.length > 0 &&
@@ -2402,6 +2409,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                   );
                 })()}
 
+              {/* 에디터에서 드래그 선택(마퀴) 영역 표시 */}
               {isOverlayVisible && !readonly && isMarquee && (
                 <div
                   style={{
@@ -2418,6 +2426,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               )}
             </div>
 
+            {/* 페이지 번호 표시 */}
             <div
               style={{
                 position: 'absolute',
