@@ -644,15 +644,18 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
       reader.onload = async () => {
         const arrayBuffer = reader.result as ArrayBuffer;
 
+        const makeData = () => new Uint8Array(arrayBuffer);
+
         const tryLoad = async (withCMap: boolean) => {
+          const data = makeData();
           const loadingTask = (pdfjsLib as any).getDocument(
             withCMap
               ? {
-                  data: arrayBuffer,
+                  data,
                   cMapUrl: '/pdfjs/cmaps/',
                   cMapPacked: true,
                 }
-              : { data: arrayBuffer }
+              : { data }
           );
           const doc: PDFDocumentProxy = await loadingTask.promise;
           setPdfDoc(doc);
@@ -686,15 +689,18 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           const res = await fetch(fileUrl);
           const arrayBuffer = await res.arrayBuffer();
 
+          const makeData = () => new Uint8Array(arrayBuffer);
+
           const tryLoad = async (withCMap: boolean) => {
+            const data = makeData();
             const loadingTask = (pdfjsLib as any).getDocument(
               withCMap
                 ? {
-                    data: arrayBuffer,
+                    data,
                     cMapUrl: '/pdfjs/cmaps/',
                     cMapPacked: true,
                   }
-                : { data: arrayBuffer }
+                : { data }
             );
             const doc: PDFDocumentProxy = await loadingTask.promise;
             setPdfDoc(doc);
