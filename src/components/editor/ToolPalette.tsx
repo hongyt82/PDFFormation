@@ -1,6 +1,7 @@
 import React from 'react';
 import type { ToolCategory } from './EditorHeader.tsx';
-import type { OverlayType } from '../workspace/PDFWorkspace.tsx';
+// import type { OverlayType } from '../workspace/PDFWorkspace.tsx';
+import type { OverlayType } from '../../components/editor/EditorWorkspace';
 import { Button } from '../ui/button.tsx';
 import { MENU_LABELS } from '../../constants/mainmenu';
 

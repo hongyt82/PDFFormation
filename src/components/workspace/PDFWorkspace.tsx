@@ -1,3 +1,4 @@
+/*
 // src/components/workspace/PDFWorkspace.tsx
 
 import React, {
@@ -1262,7 +1263,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     const setSignature = (uid: string) => {
       const input = document.createElement('input');
       input.type = 'file';
-      input.accept = 'image/*';
+      input.accept = 'image/!*';
       input.onchange = e => {
         const f = (e.currentTarget as HTMLInputElement).files?.[0];
         if (!f) return;
@@ -2168,7 +2169,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               border: '1px solid rgba(148,163,184,0.6)',
             }}
           >
-            {/* PDF 캔버스 */}
+            {/!* PDF 캔버스 *!/}
             <canvas
               ref={canvasRef}
               style={{
@@ -2179,7 +2180,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               }}
             />
 
-            {/* 오버레이 / 선택 영역 (캔버스 위에 얹음) */}
+            {/!* 오버레이 / 선택 영역 (캔버스 위에 얹음) *!/}
             <div
               ref={innerRef}
               style={{
@@ -2314,7 +2315,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                     );
                   })}
 
-              {/* 뷰어 전용 attachments (논리 페이지 좌표 기준) */}
+              {/!* 뷰어 전용 attachments (논리 페이지 좌표 기준) *!/}
               {readonly &&
                 logicalPages &&
                 logicalPages.length > 0 &&
@@ -2415,7 +2416,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
                   );
                 })()}
 
-              {/* 에디터에서 드래그 선택(마퀴) 영역 표시 */}
+              {/!* 에디터에서 드래그 선택(마퀴) 영역 표시 *!/}
               {isOverlayVisible && !readonly && isMarquee && (
                 <div
                   style={{
@@ -2432,7 +2433,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
               )}
             </div>
 
-            {/* 페이지 번호 표시 */}
+            {/!* 페이지 번호 표시 *!/}
             <div
               style={{
                 position: 'absolute',
@@ -2459,3 +2460,4 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 );
 
 PDFWorkspace.displayName = 'PDFWorkspace';
+*/
