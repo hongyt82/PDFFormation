@@ -9,7 +9,8 @@ import {
   EditorWorkspace,
   type EditorWorkspaceHandle,
 } from '../components/editor/EditorWorkspace';
-import type { OverlayType } from '../components/workspace/PDFWorkspace';
+// import type { OverlayType } from '../components/workspace/PDFWorkspace';
+import type { OverlayType } from '../components/editor/EditorWorkspace';
 import { useEditorStore } from '../stores/editorStore';
 import { PDF_BOUNDARY } from '../lib/boundaryUtils';
 import '../styles/editor.css';
@@ -438,7 +439,7 @@ export function EditorPage() {
             >
               <EditorWorkspace
                 ref={wsRef}
-                readonly={false}
+                // readonly={false}
                 isOverlayVisible={isOverlayVisible}
                 selectedCategory={selectedCategory ?? null}
                 selectedTool={selectedTool ?? undefined}
