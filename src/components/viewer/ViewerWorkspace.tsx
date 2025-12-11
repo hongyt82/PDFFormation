@@ -149,7 +149,12 @@ export const ViewerWorkspace = forwardRef<
       try {
         const res = await fetch(fileUrl);
         const arrayBuffer = await res.arrayBuffer();
-        const makeData = () => new Uint8Array(arrayBuffer);
+
+        // pdfjs 가 읽는 동안 detach 되는 문제를 피하기 위해 복사본 사용
+        const makeData = () => {
+          const copy = arrayBuffer.slice(0);
+          return new Uint8Array(copy);
+        };
 
         const tryLoad = async (withCMap: boolean) => {
           const data = makeData();
@@ -173,7 +178,7 @@ export const ViewerWorkspace = forwardRef<
           await tryLoad(true);
         } catch (e1) {
           console.warn(
-            '[ViewerWorkspace] load from url failed, retry without CMap',
+            '[ViewerWorkspace] load from url with CMap failed, retry without CMap',
             e1
           );
           try {
