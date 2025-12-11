@@ -78,7 +78,9 @@ export function getCheckboxGroupIds(
   for (const rule of pageRule.components) {
     const ids: string[] = [
       String((rule as any).id),
-      ...(((rule as any).groupby || []) as any[]).map(g => String(g.id)),
+      ...(((rule as any).groupby || []) as { id: string }[]).map(
+        (g: { id: string }) => String(g.id)
+      ),
     ];
 
     if (ids.includes(baseId)) {
@@ -87,4 +89,59 @@ export function getCheckboxGroupIds(
   }
 
   return Array.from(set);
+}
+
+// ============================================================================
+// ★ 신규 추가: circleslash 그룹 전체에 N/A 전파하는 함수
+// ============================================================================
+
+/**
+ * circleslash 전용 그룹 처리:
+ * - 대표 ID가 N/A일 경우, 동일 groupType 그룹 전체를 N/A로 맞춘다.
+ * - checkbox 그룹과는 분리해서 동작해야 한다.
+ */
+export function getCircleSlashGroupIds(
+  constraintDoc: ConstraintDoc | null | undefined,
+  changedId: string,
+  newValue: string
+): string[] {
+  if (!constraintDoc?.pages) return [];
+
+  // 대표값이 N/A가 아닐 때는 동작 안 함 (A안 규칙)
+  if (newValue !== 'N/A') return [];
+
+  // 변경된 id를 포함하는 rule 찾기
+  let foundRule: any = null;
+
+  for (const pageRule of constraintDoc.pages) {
+    for (const cmpRule of pageRule.components) {
+      if (String(cmpRule.id) === String(changedId)) {
+        foundRule = cmpRule;
+        break;
+      }
+      if (cmpRule.groupby) {
+        const match = (cmpRule.groupby as { id: string }[]).find(
+          g => String(g.id) === String(changedId)
+        );
+        if (match) {
+          foundRule = cmpRule;
+          break;
+        }
+      }
+    }
+    if (foundRule) break;
+  }
+
+  if (!foundRule) return [];
+  if (foundRule.groupType !== 'circleslash') return [];
+
+  // 그룹 구성원 ID 추출
+  const groupIds = [
+    String(foundRule.id),
+    ...(foundRule.groupby
+      ? (foundRule.groupby as { id: string }[]).map(g => String(g.id))
+      : []),
+  ];
+
+  return Array.from(new Set(groupIds));
 }

@@ -134,6 +134,21 @@ export const ConstraintEditorPanel: React.FC<ConstraintEditorPanelProps> = ({
               </div>
             )}
 
+            {mode === 'rule' && selection.primaryId && (
+              <div className="flex items-start gap-1 mt-1 text-[10px]">
+                <span className="text-slate-400 min-w-[62px]">groupType</span>
+                <span className="px-2 py-[2px] rounded bg-slate-800 text-[10px] font-mono">
+                  {(() => {
+                    try {
+                      return JSON.parse(text)?.groupType ?? '없음';
+                    } catch (e) {
+                      return '없음';
+                    }
+                  })()}
+                </span>
+              </div>
+            )}
+
             <div className="flex items-start gap-1">
               <span className="text-slate-300 min-w-[62px] mt-[2px]">
                 선택된 ID
@@ -171,6 +186,20 @@ export const ConstraintEditorPanel: React.FC<ConstraintEditorPanelProps> = ({
           {/* JSON 편집 textarea */}
           <div className="flex-1 flex flex-col gap-1 overflow-hidden">
             <span className="text-[11px] text-slate-300">JSON 편집</span>
+            {(() => {
+              try {
+                const obj = JSON.parse(text);
+                if (obj.groupType === 'circleslash') {
+                  return (
+                    <div className="text-[10px] text-rose-400 bg-rose-900/40 p-1 rounded mb-1">
+                      circleslash 그룹: 대표값이 <b>N/A</b>가 되면 그룹 전체가
+                      N/A 로 자동 설정됩니다.
+                    </div>
+                  );
+                }
+              } catch {}
+              return null;
+            })()}
             <textarea
               className="flex-1 w-full text-xs font-mono bg-slate-950/60 text-slate-50 border border-slate-700 rounded-md p-2 resize-none leading-[1.4] overflow-auto"
               value={text}

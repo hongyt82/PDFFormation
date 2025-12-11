@@ -22,6 +22,7 @@ export interface ConstraintComponentRule {
   constraints?: ConstraintExpression[]; // 판정 수식들
   events?: ConstraintEvent[]; // 판정 결과에 따라 수행되는 이벤트들
   behavior?: 'radio' | 'normal' | string;
+  groupType?: 'checkbox' | 'circleslash';
 }
 
 export interface ConstraintPageRule {
