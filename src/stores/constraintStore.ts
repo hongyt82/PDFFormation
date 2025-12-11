@@ -29,15 +29,24 @@ export function useConstraintStore() {
   };
 
   // 특정 컴포넌트 규칙을 가져오되 없으면 새로 만든다
+  // overlayType을 추가로 받아 circleslash rule 생성 시 groupType 자동 부여
   const ensureComponentRule = (
     page: number,
-    id: string
+    id: string,
+    overlayType?: string
   ): ConstraintComponentRule => {
     const pageRule = ensurePageRule(page);
     const existing = pageRule.components.find(c => c.id === id);
     if (existing) return existing;
 
+    // 신규 rule 생성
     const newComp: ConstraintComponentRule = { id };
+
+    // 🔥 circleslash인 경우 groupType 자동 삽입
+    if (overlayType === 'circleslash') {
+      newComp.groupType = 'circleslash';
+    }
+
     const updatedPage: ConstraintPageRule = {
       ...pageRule,
       components: [...pageRule.components, newComp],
@@ -49,6 +58,7 @@ export function useConstraintStore() {
 
     const nextDoc: ConstraintDoc = { ...constraintDoc, pages: nextPages };
     setConstraintDoc(nextDoc);
+
     return newComp;
   };
 

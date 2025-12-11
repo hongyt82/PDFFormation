@@ -43,7 +43,7 @@ function formatConstraintJson(obj: any): string {
 export function EditorPage() {
   const {
     selectedCategory,
-    selectedTool,
+    // selectedTool,
     isOverlayVisible,
     currentFile,
     isModified,
@@ -441,8 +441,8 @@ export function EditorPage() {
                 ref={wsRef}
                 // readonly={false}
                 isOverlayVisible={isOverlayVisible}
-                selectedCategory={selectedCategory ?? null}
-                selectedTool={selectedTool ?? undefined}
+                // selectedCategory={selectedCategory ?? null}
+                // selectedTool={selectedTool ?? undefined}
                 onPageInfoChange={handlePageInfoChange}
                 scale={pageScale}
                 constraints={constraintDoc} // constraintDoc 그대로 내려보냄
@@ -453,7 +453,11 @@ export function EditorPage() {
                   const ids = overlays.map(o => o.id);
 
                   // 대표 id 기준으로 rule 확보/생성
-                  const rule = ensureComponentRule(page, primary.id);
+                  const rule = ensureComponentRule(
+                    page,
+                    primary.id,
+                    primary.type
+                  );
 
                   setConstraintSelection({
                     page,

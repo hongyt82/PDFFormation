@@ -76,6 +76,16 @@ export interface EditorWorkspaceProps {
     page: number;
     overlays: OverlayItem[];
   }) => void;
+
+  selectedCategory?:
+    | 'ban'
+    | 'textbox'
+    | 'checkbox'
+    | 'calendar'
+    | 'signature'
+    | null;
+  selectedTool?: OverlayType | undefined;
+  constraints?: any;
 }
 
 export interface EditorWorkspaceHandle {

@@ -19,6 +19,7 @@ import {
   findComponentRule,
   highlightOverlayStatus,
   getCheckboxGroupIds,
+  getCircleSlashGroupIds,
 } from '../../lib/constraints/constraintsLogic';
 import { BASE_PAGE_WIDTH, BASE_PAGE_HEIGHT } from '../../constants/pageSize';
 
@@ -458,18 +459,95 @@ export const ViewerWorkspace = forwardRef<
   const cycleCircle = (uid: string) => {
     let nextValue = '';
 
-    updateOverlaysReadonly(prev =>
-      prev.map(o => {
+    updateOverlaysReadonly(prev => {
+      // 1) 먼저 현재 페이지 overlay 배열에서 값만 순환
+      const updated = prev.map(o => {
         if (o.uid !== uid) return o;
         const order = ['', '◯', '⌀', 'N/A'];
         const idx = order.indexOf(o.value || '');
         nextValue = order[(idx + 1 + order.length) % order.length];
         return { ...o, value: nextValue };
-      })
-    );
+      });
+
+      // 2) circleslash 그룹 전체 N/A 전파
+      if (constraintDoc) {
+        const target = prev.find(o => o.uid === uid);
+        const changedId = target ? target.id : '';
+
+        const groupIds = getCircleSlashGroupIds(
+          constraintDoc,
+          changedId,
+          nextValue
+        );
+
+        // groupType === 'circleslash' 이고, 대표값이 N/A 인 경우에만 동작
+        if (groupIds.length > 0 && nextValue === 'N/A') {
+          // 2-1) 현재 페이지 overlay(N/A 적용)
+          const patchedCurrent = updated.map(o =>
+            groupIds.includes(String(o.id)) ? { ...o, value: 'N/A' } : o
+          );
+
+          // 2-2) 다른 페이지 overlay 들도 상위 상태로 반영
+          if (overlaysByPage && onOverlaysChange) {
+            Object.entries(overlaysByPage).forEach(([pageStr, list]) => {
+              const pageNum = Number(pageStr);
+              if (!Array.isArray(list)) return;
+
+              const original = list as OverlayItem[];
+
+              const patchedPage = original.map(o =>
+                groupIds.includes(String(o.id)) ? { ...o, value: 'N/A' } : o
+              );
+
+              const changed = original.some(
+                (o, idx) => o.value !== patchedPage[idx].value
+              );
+              if (changed) {
+                onOverlaysChange(pageNum, patchedPage);
+              }
+            });
+          }
+
+          return patchedCurrent;
+        }
+      }
+
+      return updated;
+    });
 
     if (nextValue !== '') {
       applyConstraintsForOverlay(uid, nextValue);
+    }
+
+    // 3) circleslash 그룹 전파 로직
+    if (!constraintDoc) return;
+
+    // 현재 overlay 찾기
+    const me = overlays.find(o => o.uid === uid);
+    if (!me) return;
+
+    // 해당 컴포넌트의 rule 조회
+    const rule = findComponentRule(constraintDoc, me.page, me.id);
+    if (!rule) return;
+
+    // groupType 조건 확인
+    if ((rule as any).groupType !== 'circleslash') return;
+
+    const group = (rule as any).groupby || [];
+    if (!Array.isArray(group) || group.length === 0) return;
+
+    // nextValue가 'N/A'일 때만 그룹 전체를 'N/A'로 통일
+    if (nextValue === 'N/A') {
+      const groupIds = group.map((g: any) => String(g.id));
+
+      updateOverlaysReadonly(prev =>
+        prev.map(o => {
+          if (groupIds.includes(o.id)) {
+            return { ...o, value: 'N/A' };
+          }
+          return o;
+        })
+      );
     }
   };
 
