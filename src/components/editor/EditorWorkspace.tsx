@@ -659,6 +659,7 @@ export const EditorWorkspace = forwardRef<
 
       const restored: OverlayItem[] = [];
       const pbp: Record<number, { w: number; h: number }> = {};
+      const usedIds = new Set<string>(); // ★ 추가: 중복 ID 방지
       const MIN_PCT = 0.0025;
 
       obj.pages.forEach((pg: any) => {
@@ -675,9 +676,17 @@ export const EditorWorkspace = forwardRef<
           const wPct = typeof c.wPct === 'number' ? c.wPct : c.width / W;
           const hPct = typeof c.hPct === 'number' ? c.hPct : c.height / H;
 
+          let id = String(c.id);
+
+          // ★ 이미 사용된 ID면 새로 생성
+          if (usedIds.has(id)) {
+            id = nextId(c.type as OverlayType, pageNo);
+          }
+          usedIds.add(id);
+
           restored.push({
             uid: `${c.type}-${Date.now()}-${Math.random()}`,
-            id: String(c.id),
+            id,
             type: c.type as OverlayType,
             xPct: Math.max(0, Math.min(1, xPct)),
             yPct: Math.max(0, Math.min(1, yPct)),
@@ -764,6 +773,7 @@ export const EditorWorkspace = forwardRef<
 
     setOverlays(prev => {
       const next = [...prev];
+      const existingIds = new Set(next.map(o => o.id)); // ★ 추가
       const epsilon = 0.002;
 
       for (const b of boxes) {
@@ -798,9 +808,16 @@ export const EditorWorkspace = forwardRef<
         x = Math.max(0, Math.min(maxX, x));
         y = Math.max(0, Math.min(maxY, y));
 
+        // ★ ID 중복 방지
+        let newId = nextId('checkbox', b.page);
+        while (existingIds.has(newId)) {
+          newId = nextId('checkbox', b.page);
+        }
+        existingIds.add(newId);
+
         next.push({
           uid: `checkbox-${Date.now()}-${Math.random()}`,
-          id: nextId('checkbox', b.page),
+          id: newId,
           type: 'checkbox',
           page: b.page,
           xPct: x,
