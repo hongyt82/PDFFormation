@@ -698,7 +698,7 @@ export function ViewerPage() {
               <ViewerWorkspace
                 ref={wsRef}
                 scale={pageScale}
-                fileUrl={fileUrl}
+                fileUrl={fileUrl ?? undefined}
                 overlays={overlaysByPage}
                 logicalPages={vPages}
                 onPageInfoChange={info => setPageInfo(info)}
