@@ -14,6 +14,7 @@ import { Rnd } from 'react-rnd';
 import { saveAs } from 'file-saver';
 
 import { detectGlyphBoxesInPdf } from '../../lib/pdfGlyphBoxDetector';
+import { detectTextPatternBoxesInPdf } from '../../lib/pdfTextPatternBoxDetector';
 import { BASE_PAGE_WIDTH, BASE_PAGE_HEIGHT } from '../../constants/pageSize';
 
 // -----------------------------------------------------------------------------
@@ -120,6 +121,8 @@ export interface EditorWorkspaceHandle {
 
   // 글리프 기반 체크박스 자동 배치
   autoDetectGlyphCheckboxes: () => Promise<void>;
+
+  autoDetectCircleSlashByNumber: () => Promise<void>;
 
   // 페이지 이동
   goPrevPage: () => void;
@@ -832,6 +835,84 @@ export const EditorWorkspace = forwardRef<
     });
   };
 
+  // ===== 숫자 패턴 기반 circleslash 자동 감지 =====
+
+  const autoDetectCircleSlashByNumber = async () => {
+    if (!pdfDoc) return;
+
+    const boxes = await detectTextPatternBoxesInPdf(pdfDoc, {
+      patterns: [
+        /^\d+\.\d+$/, // 숫자.숫자
+        /^\d+\.\d+\.\d+$/, // 숫자.숫자.숫자
+      ],
+      place: 'left', // 패턴 왼쪽에 배치
+      inflatePx: 2,
+      minTextHeightPx: 6,
+      baseWidth: FIXED_W,
+      baseHeight: FIXED_H,
+    });
+
+    if (boxes.length === 0) {
+      console.log(
+        '[EditorWorkspace] 숫자 패턴 기반 circleslash 감지 결과 없음'
+      );
+      return;
+    }
+
+    pushUndoSnapshot();
+
+    setOverlays(prev => {
+      const next = [...prev];
+      const existingIds = new Set(next.map(o => o.id));
+      const epsilon = 0.002;
+
+      for (const b of boxes) {
+        const exists = next.some(
+          o =>
+            o.page === b.page &&
+            o.type === 'circleslash' &&
+            Math.abs(o.xPct - b.xPct) < epsilon &&
+            Math.abs(o.yPct - b.yPct) < epsilon
+        );
+        if (exists) continue;
+
+        const newW = b.wPct;
+        const newH = b.hPct;
+        const cx = b.xPct + b.wPct / 2;
+        const cy = b.yPct + b.hPct / 2;
+
+        let x = cx - newW / 2;
+        let y = cy - newH / 2;
+
+        const maxX = 1 - newW;
+        const maxY = 1 - newH;
+
+        x = Math.max(0, Math.min(maxX, x));
+        y = Math.max(0, Math.min(maxY, y));
+
+        let newId = nextId('circleslash', b.page);
+        while (existingIds.has(newId)) {
+          newId = nextId('circleslash', b.page);
+        }
+        existingIds.add(newId);
+
+        next.push({
+          uid: `circleslash-${Date.now()}-${Math.random()}`,
+          id: newId,
+          type: 'circleslash',
+          page: b.page,
+          xPct: x,
+          yPct: y,
+          wPct: newW,
+          hPct: newH,
+          value: '',
+        });
+      }
+
+      return next;
+    });
+  };
+
   // ===== Selection / 마퀴 / 그룹 드래그 - 마우스 핸들러 =====
 
   const onInnerMouseDown: React.MouseEventHandler<HTMLDivElement> = e => {
@@ -1447,6 +1528,7 @@ export const EditorWorkspace = forwardRef<
     resizeSelectedMinus: () => resizeSelected(0.9),
     shiftBelowAndNext,
     autoDetectGlyphCheckboxes,
+    autoDetectCircleSlashByNumber,
     goPrevPage,
     goNextPage,
     goToPage,
