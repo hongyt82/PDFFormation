@@ -16,7 +16,7 @@ export const PAGE_TITLES = {
   HOME: 'Home',
 
   /** PDF 편집기 */
-  EDITOR: 'PDF Formatter',
+  EDITOR: 'PDF Editor',
 
   /** PDF 뷰어 */
   VIEWER: 'PDF Viewer',
