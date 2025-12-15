@@ -472,44 +472,53 @@ export const ViewerWorkspace = forwardRef<
       // 2) circleslash 그룹 전체 N/A 전파
       if (constraintDoc) {
         const target = prev.find(o => o.uid === uid);
-        const changedId = target ? target.id : '';
+        if (!target) return updated;
+
+        const rule = findComponentRule(constraintDoc, target.page, target.id);
+        if (!rule) return updated;
+
+        // ★ 대표값이 아닌 경우 전파 금지
+        if (
+          rule.groupType !== 'circleslash' ||
+          String(rule.id) !== String(target.id) ||
+          nextValue !== 'N/A'
+        ) {
+          return updated;
+        }
 
         const groupIds = getCircleSlashGroupIds(
           constraintDoc,
-          changedId,
+          target.id,
           nextValue
         );
 
-        // groupType === 'circleslash' 이고, 대표값이 N/A 인 경우에만 동작
-        if (groupIds.length > 0 && nextValue === 'N/A') {
-          // 2-1) 현재 페이지 overlay(N/A 적용)
-          const patchedCurrent = updated.map(o =>
-            groupIds.includes(String(o.id)) ? { ...o, value: 'N/A' } : o
-          );
+        if (groupIds.length === 0) return updated;
 
-          // 2-2) 다른 페이지 overlay 들도 상위 상태로 반영
-          if (overlaysByPage && onOverlaysChange) {
-            Object.entries(overlaysByPage).forEach(([pageStr, list]) => {
-              const pageNum = Number(pageStr);
-              if (!Array.isArray(list)) return;
+        // 현재 페이지
+        const patchedCurrent = updated.map(o =>
+          groupIds.includes(String(o.id)) ? { ...o, value: 'N/A' } : o
+        );
 
-              const original = list as OverlayItem[];
+        // 다른 페이지
+        if (overlaysByPage && onOverlaysChange) {
+          Object.entries(overlaysByPage).forEach(([pageStr, list]) => {
+            const pageNum = Number(pageStr);
+            if (!Array.isArray(list)) return;
 
-              const patchedPage = original.map(o =>
-                groupIds.includes(String(o.id)) ? { ...o, value: 'N/A' } : o
-              );
+            const patchedPage = list.map(o =>
+              groupIds.includes(String(o.id)) ? { ...o, value: 'N/A' } : o
+            );
 
-              const changed = original.some(
-                (o, idx) => o.value !== patchedPage[idx].value
-              );
-              if (changed) {
-                onOverlaysChange(pageNum, patchedPage);
-              }
-            });
-          }
-
-          return patchedCurrent;
+            const changed = list.some(
+              (o, idx) => o.value !== patchedPage[idx].value
+            );
+            if (changed) {
+              onOverlaysChange(pageNum, patchedPage);
+            }
+          });
         }
+
+        return patchedCurrent;
       }
 
       return updated;
