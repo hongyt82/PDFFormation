@@ -62,6 +62,9 @@ interface EditorHeaderProps {
   // □ 글리프 기반 자동 체크박스 배치
   onAutoDetectGlyphCheckboxes?: () => void;
 
+  // ⌀ 숫자 패턴 기반 자동 circleslash 배치
+  onAutoDetectCircleSlashByNumber?: () => void;
+
   // 🔍 줌 컨트롤
   zoomLevel?: number; // 예: 100 (%)
   onZoomIn?: () => void;
@@ -97,6 +100,7 @@ export function EditorHeader({
   onClearPage,
   onClearAll,
   onAutoDetectGlyphCheckboxes,
+  onAutoDetectCircleSlashByNumber,
   zoomLevel = 100,
   onZoomIn,
   onZoomOut,
@@ -367,6 +371,17 @@ export function EditorHeader({
             title="현재 PDF 에서 '□' 글자를 찾아 체크박스를 자동 배치합니다"
           >
             □ 자동 배치
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-3 py-1 text-xs rounded-lg bg-indigo-500/70 hover:bg-indigo-500/80 disabled:opacity-40"
+            disabled={!hasPdfLoaded || totalPages === 0}
+            onClick={() => onAutoDetectCircleSlashByNumber?.()}
+            title="숫자.숫자 또는 숫자.숫자.숫자 패턴 왼쪽에 ⌀ 를 자동 배치합니다"
+          >
+            ⌀ 자동 배치
           </Button>
         </div>
 

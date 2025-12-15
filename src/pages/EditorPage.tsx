@@ -345,6 +345,9 @@ export function EditorPage() {
   const handleAutoDetectGlyphCheckboxes = useCallback(() => {
     wsRef.current?.autoDetectGlyphCheckboxes?.();
   }, []);
+  const handleAutoDetectCircleSlashByNumber = useCallback(() => {
+    wsRef.current?.autoDetectCircleSlashByNumber?.();
+  }, []);
 
   // ===== 페이지 이동 (Footer → Workspace) =====
   const handlePrevPage = useCallback(() => {
@@ -396,6 +399,8 @@ export function EditorPage() {
           onClearAll={handleClearAll}
           // 자동 체크박스 감지
           onAutoDetectGlyphCheckboxes={handleAutoDetectGlyphCheckboxes}
+          // 자동 ⌀ 감지
+          onAutoDetectCircleSlashByNumber={handleAutoDetectCircleSlashByNumber}
           // 줌 컨트롤
           zoomLevel={zoomLevel}
           onZoomIn={handleZoomIn}
