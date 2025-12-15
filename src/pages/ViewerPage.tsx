@@ -40,7 +40,7 @@ const BOX_BORDER_W = 0.5;
 export function ViewerPage() {
   const [currentFile, setCurrentFile] = useState<string | null>(null);
   const [fileSize, setFileSize] = useState<string | undefined>();
-  const [fileUrl, setFileUrl] = useState<string>('/sample_pdf/sample-1mb.pdf');
+  const [fileUrl, setFileUrl] = useState<string | null>(null);
 
   // 실제 업로드된 PDF 파일 (PDF 저장할 때 필요)
   const [pdfFile, setPdfFile] = useState<File | null>(null);
@@ -698,7 +698,7 @@ export function ViewerPage() {
               <ViewerWorkspace
                 ref={wsRef}
                 scale={pageScale}
-                fileUrl={fileUrl}
+                fileUrl={fileUrl ?? undefined}
                 overlays={overlaysByPage}
                 logicalPages={vPages}
                 onPageInfoChange={info => setPageInfo(info)}
