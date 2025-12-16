@@ -379,7 +379,7 @@ export function EditorHeader({
             className="px-3 py-1 text-xs rounded-lg bg-indigo-500/70 hover:bg-indigo-500/80 disabled:opacity-40"
             disabled={!hasPdfLoaded || totalPages === 0}
             onClick={() => onAutoDetectCircleSlashByNumber?.()}
-            title="숫자.숫자 또는 숫자.숫자.숫자 패턴 왼쪽에 ⌀ 를 자동 배치합니다"
+            title="숫자 패턴 왼쪽에 ⌀ 를 자동 배치합니다"
           >
             ⌀ 자동 배치
           </Button>
