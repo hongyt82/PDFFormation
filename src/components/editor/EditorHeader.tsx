@@ -373,7 +373,7 @@ export function EditorHeader({
             □ 자동 배치
           </Button>
 
-          {/*<Button
+          <Button
             variant="ghost"
             size="sm"
             className="px-3 py-1 text-xs rounded-lg bg-indigo-500/70 hover:bg-indigo-500/80 disabled:opacity-40"
@@ -382,7 +382,7 @@ export function EditorHeader({
             title="숫자 패턴 왼쪽에 ⌀ 를 자동 배치합니다"
           >
             ⌀ 자동 배치
-          </Button>*/}
+          </Button>
         </div>
 
         {/* 상태 / 줌 / 오버레이 / 고급도구 토글 */}
