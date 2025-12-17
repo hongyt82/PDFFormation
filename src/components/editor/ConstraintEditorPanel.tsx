@@ -1,4 +1,3 @@
-// src/components/editor/ConstraintEditorPanel.tsx
 import React, { useEffect, useState } from 'react';
 import { Rnd } from 'react-rnd';
 
@@ -17,7 +16,6 @@ interface ConstraintEditorPanelProps {
   onRevert: () => void;
   onSave: () => void;
   onAppendSelectedIds: () => void;
-  // 🔹 새로 추가: 삭제 콜백 (rule 삭제/페이지 전체 삭제는 EditorPage에서 처리)
   onDelete?: () => void;
 }
 
@@ -33,23 +31,56 @@ export const ConstraintEditorPanel: React.FC<ConstraintEditorPanelProps> = ({
 }) => {
   const { page, primaryId, ids, mode = 'rule' } = selection;
 
-  // 🔹 초기 크기 / 위치
-  const [size, setSize] = useState({ width: 440, height: 440 });
+  const [size, setSize] = useState({ width: 460, height: 480 });
   const [position, setPosition] = useState({ x: 0, y: 0 });
 
+  // circleslash 전용 editor buffer (viewer / groupby 와 완전 분리)
+  const [circleSlashBuffer, setCircleSlashBuffer] = useState<string[]>([]);
+
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-
     const margin = 24;
-    const x = window.innerWidth - size.width - margin;
-    const y = window.innerHeight - size.height - 140; // 푸터 피해서 살짝 위
-
     setPosition({
-      x: Math.max(margin, x),
-      y: Math.max(80, y),
+      x: Math.max(margin, window.innerWidth - size.width - margin),
+      y: Math.max(80, window.innerHeight - size.height - 140),
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const parseRule = (): any | null => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
+  };
+
+  const ruleObj = parseRule();
+  const isCircleSlash = ruleObj?.groupType === 'circleslash';
+
+  const childrenIds: string[] = Array.isArray(ruleObj?.children)
+    ? ruleObj.children.map((c: any) => String(c.id))
+    : [];
+
+  const applyChildren = (next: string[]) => {
+    if (!ruleObj || ruleObj.groupType !== 'circleslash') return;
+    ruleObj.children = next.map(id => ({ id }));
+    onChangeText(JSON.stringify(ruleObj, null, 2));
+  };
+
+  const addChildren = () => {
+    if (!ruleObj || ruleObj.groupType !== 'circleslash') return;
+
+    const merged = new Set<string>([
+      ...childrenIds,
+      ...circleSlashBuffer.filter(id => id !== ruleObj.id),
+    ]);
+
+    applyChildren(Array.from(merged));
+    setCircleSlashBuffer([]);
+  };
+
+  const removeChild = (id: string) => {
+    applyChildren(childrenIds.filter(x => x !== id));
+  };
 
   const title =
     mode === 'page'
@@ -60,60 +91,49 @@ export const ConstraintEditorPanel: React.FC<ConstraintEditorPanelProps> = ({
     <Rnd
       size={size}
       position={position}
-      onDragStop={(_e, d) => {
-        setPosition({ x: d.x, y: d.y });
-      }}
-      onResizeStop={(_e, _dir, ref, _delta, pos) => {
+      onDragStop={(_, d) => setPosition({ x: d.x, y: d.y })}
+      onResizeStop={(_, __, ref, ___, pos) => {
         setSize({ width: ref.offsetWidth, height: ref.offsetHeight });
         setPosition({ x: pos.x, y: pos.y });
       }}
-      minWidth={360}
-      minHeight={260}
+      minWidth={380}
+      minHeight={300}
       bounds="window"
-      // 🔹 헤더(className="cep-drag-handle") 부분에서만 드래그 가능
       dragHandleClassName="cep-drag-handle"
-      style={{
-        position: 'fixed',
-        zIndex: 50,
-      }}
+      style={{ position: 'fixed', zIndex: 50 }}
     >
-      <div className="w-full h-full bg-slate-900 text-slate-50 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden">
-        {/* 헤더 : 여기만 드래그 핸들 */}
-        <div className="cep-drag-handle px-3 py-2 flex items-center justify-between border-b border-slate-700 cursor-move select-none">
-          <div className="flex flex-col">
-            <span className="text-xs font-semibold">{title}</span>
-            <span className="text-[10px] text-slate-400">
+      <div className="w-full h-full bg-slate-900 text-slate-50 border border-slate-700 rounded-xl shadow-2xl flex flex-col">
+        {/* Header */}
+        <div className="cep-drag-handle px-3 py-2 flex justify-between border-b border-slate-700">
+          <div>
+            <div className="text-xs font-semibold">{title}</div>
+            <div className="text-[10px] text-slate-400">
               선택된 컴포넌트: {ids.length}개
-            </span>
+            </div>
           </div>
-          <div className="flex items-center gap-1">
-            {/* 🔹 삭제 버튼 (rule 모드일 때만 노출 / onDelete 있을 때만) */}
+          <div className="flex gap-1">
             {mode === 'rule' && onDelete && (
               <button
-                type="button"
-                className="text-[10px] px-2 py-0.5 rounded bg-rose-700 hover:bg-rose-600"
+                className="text-[10px] px-2 py-0.5 rounded bg-rose-700"
                 onClick={onDelete}
               >
                 삭제
               </button>
             )}
             <button
-              type="button"
-              className="text-[10px] px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600"
+              className="text-[10px] px-2 py-0.5 rounded bg-slate-700"
               onClick={onRevert}
             >
               되돌리기
             </button>
             <button
-              type="button"
-              className="text-[10px] px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500"
+              className="text-[10px] px-2 py-0.5 rounded bg-emerald-600"
               onClick={onSave}
             >
               저장
             </button>
             <button
-              type="button"
-              className="ml-1 text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700"
+              className="text-[11px] px-2 py-0.5 rounded bg-slate-800"
               onClick={onClose}
             >
               ✕
@@ -121,98 +141,96 @@ export const ConstraintEditorPanel: React.FC<ConstraintEditorPanelProps> = ({
           </div>
         </div>
 
-        {/* 본문 */}
-        <div className="flex-1 flex flex-col p-2 gap-2 overflow-hidden">
-          {/* 대표 ID / 선택된 ID 표시 영역 */}
-          <div className="flex flex-col gap-1 text-[11px]">
-            {mode === 'rule' && (
-              <div className="flex items-center gap-1">
-                <span className="text-slate-300 min-w-[62px]">대표 ID</span>
-                <span className="inline-flex items-center px-2 py-[2px] rounded-full bg-slate-800 text-[11px] font-mono">
-                  {primaryId}
-                </span>
-              </div>
-            )}
+        {/* Body */}
+        <div className="flex-1 p-2 flex flex-col gap-2 overflow-hidden">
+          {/* groupby 유지 */}
+          <div className="text-[11px]">
+            <div>
+              대표 ID: <b>{primaryId}</b>
+            </div>
+            <div className="flex gap-2 mt-2">
+              <button
+                className="px-2 py-0.5 bg-slate-800 rounded text-[11px]"
+                onClick={onAppendSelectedIds}
+              >
+                선택 추가(groupby)
+              </button>
+            </div>
+          </div>
 
-            {mode === 'rule' && selection.primaryId && (
-              <div className="flex items-start gap-1 mt-1 text-[10px]">
-                <span className="text-slate-400 min-w-[62px]">groupType</span>
-                <span className="px-2 py-[2px] rounded bg-slate-800 text-[10px] font-mono">
-                  {(() => {
-                    try {
-                      return JSON.parse(text)?.groupType ?? '없음';
-                    } catch (e) {
-                      return '없음';
-                    }
-                  })()}
-                </span>
+          {/* circleslash children editor */}
+          {isCircleSlash && (
+            <div className="border border-slate-700 rounded p-2 text-[11px] space-y-2">
+              <div className="font-semibold text-indigo-300">
+                circleslash children
               </div>
-            )}
 
-            <div className="flex items-start gap-1">
-              <span className="text-slate-300 min-w-[62px] mt-[2px]">
-                선택된 ID
-              </span>
+              {/* existing children */}
               <div className="flex flex-wrap gap-1">
-                {ids.map(id => (
+                {childrenIds.length > 0 ? (
+                  childrenIds.map(id => (
+                    <span
+                      key={id}
+                      className="flex items-center gap-1 px-2 py-[2px] bg-slate-800 rounded-full font-mono"
+                    >
+                      {id}
+                      <button
+                        className="text-rose-400"
+                        onClick={() => removeChild(id)}
+                      >
+                        −
+                      </button>
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-slate-500">children 없음</span>
+                )}
+              </div>
+
+              {/* editor buffer */}
+              <div className="flex gap-1">
+                <input
+                  className="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 font-mono text-[11px]"
+                  placeholder="ID 입력 후 Enter"
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      const v = e.currentTarget.value.trim();
+                      if (v && !circleSlashBuffer.includes(v)) {
+                        setCircleSlashBuffer(b => [...b, v]);
+                      }
+                      e.currentTarget.value = '';
+                    }
+                  }}
+                />
+                <button
+                  className="px-2 py-0.5 rounded bg-indigo-700 text-[11px]"
+                  onClick={addChildren}
+                  disabled={circleSlashBuffer.length === 0}
+                >
+                  ➕ 추가
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1">
+                {circleSlashBuffer.map(id => (
                   <span
                     key={id}
-                    className="inline-flex items-center px-2 py-[2px] rounded-full bg-slate-800 text-[10px] font-mono"
+                    className="px-2 py-[2px] bg-indigo-900/40 rounded-full font-mono"
                   >
                     {id}
                   </span>
                 ))}
-                {ids.length === 0 && (
-                  <span className="text-[10px] text-slate-500">
-                    선택된 컴포넌트가 없습니다.
-                  </span>
-                )}
               </div>
             </div>
+          )}
 
-            {mode === 'rule' && (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px]"
-                  onClick={onAppendSelectedIds}
-                >
-                  선택 추가(groupby)
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* JSON 편집 textarea */}
-          <div className="flex-1 flex flex-col gap-1 overflow-hidden">
-            <span className="text-[11px] text-slate-300">JSON 편집</span>
-            {(() => {
-              try {
-                const obj = JSON.parse(text);
-                if (obj.groupType === 'circleslash') {
-                  return (
-                    <div className="text-[10px] text-rose-400 bg-rose-900/40 p-1 rounded mb-1">
-                      circleslash 그룹: 대표값이 <b>N/A</b>가 되면 그룹 전체가
-                      N/A 로 자동 설정됩니다.
-                    </div>
-                  );
-                }
-              } catch {}
-              return null;
-            })()}
-            <textarea
-              className="flex-1 w-full text-xs font-mono bg-slate-950/60 text-slate-50 border border-slate-700 rounded-md p-2 resize-none leading-[1.4] overflow-auto"
-              value={text}
-              onChange={e => onChangeText(e.target.value)}
-              // 🔹 여기 중요: 키 이벤트 상위로 안 올라가게 막기 (에디터 단축키랑 충돌 방지)
-              onKeyDown={e => {
-                e.stopPropagation();
-              }}
-              onClick={e => {
-                e.stopPropagation();
-              }}
-            />
-          </div>
+          {/* JSON */}
+          <textarea
+            className="flex-1 bg-slate-950 text-xs font-mono border border-slate-700 rounded p-2"
+            value={text}
+            onChange={e => onChangeText(e.target.value)}
+            onKeyDown={e => e.stopPropagation()}
+          />
         </div>
       </div>
     </Rnd>
