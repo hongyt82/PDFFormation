@@ -73,6 +73,9 @@ interface EditorHeaderProps {
   // 제약 JSON 저장
   onSaveConstraintJson?: () => void;
   onLoadConstraintJson?: (file: File) => void;
+
+  onCreateTreeList?: () => void;
+  onEditTreeList?: () => void;
 }
 
 export function EditorHeader({
@@ -106,6 +109,8 @@ export function EditorHeader({
   onZoomOut,
   onSaveConstraintJson,
   onLoadConstraintJson,
+  onCreateTreeList,
+  onEditTreeList,
 }: EditorHeaderProps) {
   // PDF 한 번이라도 불러와야 JSON 관련 버튼/기능 활성화
   const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
@@ -383,6 +388,20 @@ export function EditorHeader({
           >
             ⌀ 자동 배치
           </Button>
+
+          <button
+            className="px-2 py-1 text-xs rounded bg-indigo-700 text-white"
+            onClick={onCreateTreeList}
+          >
+            ⌀ 트리 생성
+          </button>
+
+          <button
+            className="px-2 py-1 text-xs rounded bg-slate-700 text-white"
+            onClick={onEditTreeList}
+          >
+            ⌀ 트리 수정
+          </button>
         </div>
 
         {/* 상태 / 줌 / 오버레이 / 고급도구 토글 */}

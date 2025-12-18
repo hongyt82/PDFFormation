@@ -43,7 +43,9 @@ export function findComponentRule(
   if (!constraintDoc) return null;
   const pageRule = constraintDoc.pages?.find(p => p.page === page);
   if (!pageRule) return null;
-  return pageRule.components?.find(c => String(c.id) === String(id)) || null;
+  return (
+    pageRule.components?.find(c => String((c as any).id) === String(id)) || null
+  );
 }
 
 // status 에 따른 하이라이트
@@ -73,18 +75,18 @@ export function getCheckboxGroupIds(
   if (!pageRule?.components) return [baseId];
 
   const set = new Set<string>();
-  set.add(baseId);
+  set.add(String(baseId));
 
   for (const rule of pageRule.components) {
     const ids: string[] = [
       String((rule as any).id),
-      ...(((rule as any).groupby || []) as { id: string }[]).map(
-        (g: { id: string }) => String(g.id)
+      ...(((rule as any).groupby || []) as { id: string }[]).map(g =>
+        String(g.id)
       ),
     ];
 
-    if (ids.includes(baseId)) {
-      ids.forEach(id => set.add(id));
+    if (ids.includes(String(baseId))) {
+      ids.forEach(id => set.add(String(id)));
     }
   }
 
@@ -92,56 +94,63 @@ export function getCheckboxGroupIds(
 }
 
 // ============================================================================
-// ★ 신규 추가: circleslash 그룹 전체에 N/A 전파하는 함수
+// circleslash 그룹 "트리형 연쇄" N/A 전파
+// - changedId가 속한 모든 circleslash rule을 seed로 잡는다 (union).
+// - seed rule의 멤버들을 추가하고,
+// - 멤버 중 "대표 id(rule.id)"로 존재하는 것이 있으면 그 rule도 계속 확장(BFS).
 // ============================================================================
-
-/**
- * circleslash 전용 그룹 처리:
- * - 대표 ID가 N/A일 경우, 동일 groupType 그룹 전체를 N/A로 맞춘다.
- * - checkbox 그룹과는 분리해서 동작해야 한다.
- */
 export function getCircleSlashGroupIds(
   constraintDoc: ConstraintDoc | null | undefined,
   changedId: string,
   newValue: string
 ): string[] {
   if (!constraintDoc?.pages) return [];
-
-  // 대표값이 N/A가 아닐 때는 동작 안 함 (A안 규칙)
   if (newValue !== 'N/A') return [];
 
-  // 변경된 id를 포함하는 rule 찾기
-  let foundRule: any = null;
+  const result = new Set<string>();
 
-  for (const pageRule of constraintDoc.pages) {
-    for (const cmpRule of pageRule.components) {
-      if (String(cmpRule.id) === String(changedId)) {
-        foundRule = cmpRule;
-        break;
+  const collect = (node: any) => {
+    if (!node?.id) return;
+    const id = String(node.id);
+    if (result.has(id)) return;
+
+    result.add(id);
+    if (Array.isArray(node.children)) {
+      node.children.forEach(collect);
+    }
+  };
+
+  for (const page of constraintDoc.pages) {
+    for (const rule of page.components || []) {
+      if (rule.groupType !== 'circleslash') continue;
+
+      // 1️⃣ rule 자체가 changedId인 경우
+      if (String(rule.id) === String(changedId)) {
+        result.add(String(rule.id));
+        if (Array.isArray(rule.children)) {
+          rule.children.forEach(collect);
+        }
+        return Array.from(result);
       }
-      if (cmpRule.groupby) {
-        const match = (cmpRule.groupby as { id: string }[]).find(
-          g => String(g.id) === String(changedId)
-        );
-        if (match) {
-          foundRule = cmpRule;
-          break;
+
+      // 2️⃣ children 트리 안에서 changedId 찾기
+      const stack = Array.isArray(rule.children) ? [...rule.children] : [];
+      while (stack.length) {
+        const cur = stack.pop();
+        if (!cur) continue;
+
+        if (String(cur.id) === String(changedId)) {
+          collect(cur);
+          return Array.from(result);
+        }
+
+        if (Array.isArray(cur.children)) {
+          stack.push(...cur.children);
         }
       }
     }
-    if (foundRule) break;
   }
 
-  if (!foundRule) return [];
-  if (foundRule.groupType !== 'circleslash') return [];
-
-  // 그룹 구성원 ID 추출
-  const groupIds = [
-    String(foundRule.id),
-    ...(foundRule.groupby
-      ? (foundRule.groupby as { id: string }[]).map(g => String(g.id))
-      : []),
-  ];
-
-  return Array.from(new Set(groupIds));
+  // fallback: 자기 자신만
+  return [String(changedId)];
 }

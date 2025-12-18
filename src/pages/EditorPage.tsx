@@ -18,6 +18,7 @@ import { useConstraintStore } from '../stores/constraintStore';
 import { saveAs } from 'file-saver';
 import { ConstraintEditorPanel } from '../components/editor/ConstraintEditorPanel';
 import { ConstraintRuleListPanel } from '../components/editor/ConstraintRuleListPanel';
+import { TreeListEditorPanel } from '../components/editor/TreeListEditorPanel';
 
 // V1 과 동일한 A4 비율 기준
 const DESIGN_RATIO = PDF_BOUNDARY.height / PDF_BOUNDARY.width; // 736/520
@@ -90,6 +91,11 @@ export function EditorPage() {
   });
 
   const [isRuleListOpen, setIsRuleListOpen] = useState(false);
+
+  const [isTreeEditorOpen, setIsTreeEditorOpen] = useState(false);
+  const [treeEditorMode, setTreeEditorMode] = useState<'create' | 'edit'>(
+    'create'
+  );
 
   // ===== 스케일 계산 (V1 방식 + 줌 반영) =====
   const recalcScale = useCallback(() => {
@@ -407,6 +413,19 @@ export function EditorPage() {
           onZoomOut={handleZoomOut}
           onSaveConstraintJson={handleSaveConstraintJson}
           onLoadConstraintJson={handleLoadConstraintJson}
+          // treelist 생성
+          onCreateTreeList={() => {
+            setTreeEditorMode('create');
+            setIsTreeEditorOpen(true);
+          }}
+          onEditTreeList={() => {
+            if (!constraintDoc?.treelist) {
+              alert('기존 treelist가 없습니다. 새로 생성해야 합니다.');
+              return;
+            }
+            setTreeEditorMode('edit');
+            setIsTreeEditorOpen(true);
+          }}
         />
       </div>
 
@@ -656,6 +675,24 @@ export function EditorPage() {
             alert('rule 이 삭제되었습니다.');
           }}
         />
+      )}
+
+      {isTreeEditorOpen && (
+        <TreeListEditorPanel
+          circleSlashTitles={wsRef.current?.getAllCircleSlashItems() ?? []}
+          initialTree={
+            treeEditorMode === 'edit' ? constraintDoc?.treelist : undefined
+          }
+          onSave={tree => {
+            setConstraintDoc(prev => ({
+              ...prev,
+              treelist: tree, // 전체 덮어쓰기
+            }));
+            alert('treelist가 저장되었습니다.');
+          }}
+          onClose={() => setIsTreeEditorOpen(false)}
+        />
+
       )}
 
       {/* 🔹 Rule 목록 토글 버튼 & 패널 */}

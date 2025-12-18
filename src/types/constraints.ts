@@ -19,6 +19,7 @@ export interface GroupByItem {
 export interface ConstraintComponentRule {
   id: string; // ★ 단일 ID (string)
   groupby?: GroupByItem[]; // 라디오 그룹 등
+  children?: TreeListItem[];
   constraints?: ConstraintExpression[]; // 판정 수식들
   events?: ConstraintEvent[]; // 판정 결과에 따라 수행되는 이벤트들
   behavior?: 'radio' | 'normal' | string;
@@ -33,4 +34,17 @@ export interface ConstraintPageRule {
 export interface ConstraintDoc {
   docId: string; // 문서 ID (컨트롤러 json 과 짝)
   pages: ConstraintPageRule[];
+  treelist?: TreeListItem[];
+}
+
+// export interface ConstraintTreeNode {
+//   id: string;
+//   title?: string;
+//   children?: ConstraintTreeNode[];
+// }
+
+export interface TreeListItem {
+  id: string;
+  title?: string;
+  children?: TreeListItem[];
 }

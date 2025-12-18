@@ -31,6 +31,7 @@ export type OverlayType =
 export interface OverlayItem {
   uid: string;
   id: string;
+  title: string;
   type: OverlayType;
   xPct: number;
   yPct: number;
@@ -132,6 +133,11 @@ export interface EditorWorkspaceHandle {
 
   // 선택된 컴포넌트 ID
   getSelectedOverlayIds: () => string[];
+
+  // treelist용: 현재 문서의 모든 circleslash title 목록
+  // getAllCircleSlashTitles: () => string[];
+
+  getAllCircleSlashItems: () => { id: string; title: string }[];
 }
 
 // ============================================================================
@@ -499,6 +505,16 @@ export const EditorWorkspace = forwardRef<
   const addOverlay = (type: OverlayType) => {
     if (!pdfDoc) return;
 
+    // circleslash는 title 필수
+    let title = '';
+    if (type === 'circleslash') {
+      title = window.prompt('항목 이름(title)을 입력하세요')?.trim() || '';
+      if (!title) {
+        alert('title은 필수입니다.');
+        return;
+      }
+    }
+
     pushUndoSnapshot();
 
     const def: Record<
@@ -526,6 +542,7 @@ export const EditorWorkspace = forwardRef<
       {
         uid: `${type}-${Date.now()}-${Math.random()}`,
         id,
+        title: type === 'circleslash' ? title : '',
         type,
         xPct: 0.25,
         yPct: 0.25,
@@ -690,6 +707,7 @@ export const EditorWorkspace = forwardRef<
           restored.push({
             uid: `${c.type}-${Date.now()}-${Math.random()}`,
             id,
+            title: c.type === 'circleslash' ? (c.title ?? '') : '',
             type: c.type as OverlayType,
             xPct: Math.max(0, Math.min(1, xPct)),
             yPct: Math.max(0, Math.min(1, yPct)),
@@ -821,6 +839,7 @@ export const EditorWorkspace = forwardRef<
         next.push({
           uid: `checkbox-${Date.now()}-${Math.random()}`,
           id: newId,
+          title: newId,
           type: 'checkbox',
           page: b.page,
           xPct: x,
@@ -899,6 +918,7 @@ export const EditorWorkspace = forwardRef<
         next.push({
           uid: `circleslash-${Date.now()}-${Math.random()}`,
           id: newId,
+          title: b.text,
           type: 'circleslash',
           page: b.page,
           xPct: x,
@@ -1142,6 +1162,7 @@ export const EditorWorkspace = forwardRef<
               ...s,
               uid: `${s.type}-${Date.now()}-${Math.random()}`,
               id: nextId(s.type, currentPage),
+              title: s.title ?? '',
               page: currentPage,
               xPct: nx / PB.w,
               yPct: ny / PB.h,
@@ -1537,6 +1558,15 @@ export const EditorWorkspace = forwardRef<
       selected
         .map(uid => overlays.find(o => o.uid === uid)?.id)
         .filter((id): id is string => !!id),
+    // getAllCircleSlashTitles: () =>
+    //   overlays.filter(o => o.type === 'circleslash').map(o => o.title),
+    getAllCircleSlashItems: () =>
+      overlays
+        .filter(o => o.type === 'circleslash')
+        .map(o => ({
+          id: o.id,
+          title: o.title,
+        })),
   }));
 
   // ===== 렌더링 (return JSX) =====

@@ -474,15 +474,7 @@ export const ViewerWorkspace = forwardRef<
         const target = prev.find(o => o.uid === uid);
         if (!target) return updated;
 
-        const rule = findComponentRule(constraintDoc, target.page, target.id);
-        if (!rule) return updated;
-
-        // ★ 대표값이 아닌 경우 전파 금지
-        if (
-          rule.groupType !== 'circleslash' ||
-          String(rule.id) !== String(target.id) ||
-          nextValue !== 'N/A'
-        ) {
+        if (!constraintDoc || nextValue !== 'N/A') {
           return updated;
         }
 
@@ -490,6 +482,31 @@ export const ViewerWorkspace = forwardRef<
           constraintDoc,
           target.id,
           nextValue
+        );
+
+        if (groupIds.length === 0) {
+          return updated;
+        }
+
+        console.log(
+          '[circleslash] target.id=',
+          target.id,
+          'nextValue=',
+          nextValue
+        );
+        console.log(
+          '[circleslash] groupIds.len=',
+          groupIds.length,
+          groupIds.slice(0, 20)
+        );
+
+        console.log(
+          '[DEBUG rule]',
+          JSON.stringify(
+            findComponentRule(constraintDoc, target.page, target.id),
+            null,
+            2
+          )
         );
 
         if (groupIds.length === 0) return updated;
@@ -526,37 +543,6 @@ export const ViewerWorkspace = forwardRef<
 
     if (nextValue !== '') {
       applyConstraintsForOverlay(uid, nextValue);
-    }
-
-    // 3) circleslash 그룹 전파 로직
-    if (!constraintDoc) return;
-
-    // 현재 overlay 찾기
-    const me = overlays.find(o => o.uid === uid);
-    if (!me) return;
-
-    // 해당 컴포넌트의 rule 조회
-    const rule = findComponentRule(constraintDoc, me.page, me.id);
-    if (!rule) return;
-
-    // groupType 조건 확인
-    if ((rule as any).groupType !== 'circleslash') return;
-
-    const group = (rule as any).groupby || [];
-    if (!Array.isArray(group) || group.length === 0) return;
-
-    // nextValue가 'N/A'일 때만 그룹 전체를 'N/A'로 통일
-    if (nextValue === 'N/A') {
-      const groupIds = group.map((g: any) => String(g.id));
-
-      updateOverlaysReadonly(prev =>
-        prev.map(o => {
-          if (groupIds.includes(o.id)) {
-            return { ...o, value: 'N/A' };
-          }
-          return o;
-        })
-      );
     }
   };
 
