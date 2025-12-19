@@ -573,7 +573,11 @@ export function ViewerPage() {
       }
 
       const bytes = await pdfDocLib.save();
-      saveAs(new Blob([bytes], { type: 'application/pdf' }), `${fileName}.pdf`);
+      const safeBytes = new Uint8Array(bytes); // ArrayBuffer 기반으로 복사
+      saveAs(
+        new Blob([safeBytes], { type: 'application/pdf' }),
+        `${fileName}.pdf`
+      );
 
       const jsonBlob = new Blob([JSON.stringify(data, null, 2)], {
         type: 'application/json',

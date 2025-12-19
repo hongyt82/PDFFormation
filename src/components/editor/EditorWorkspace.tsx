@@ -701,6 +701,7 @@ export const EditorWorkspace = forwardRef<
           // ★ 이미 사용된 ID면 새로 생성
           if (usedIds.has(id)) {
             id = nextId(c.type as OverlayType, pageNo);
+            return;
           }
           usedIds.add(id);
 

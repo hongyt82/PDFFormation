@@ -2,8 +2,13 @@
 import React, { useMemo, useState } from 'react';
 import type { TreeListItem } from '../../types/constraints';
 
+interface CircleSlashItem {
+  id: string;
+  title: string;
+}
+
 interface Props {
-  circleSlashTitles: string[]; // circleslash id 목록
+  circleSlashItems: CircleSlashItem[];
   initialTree?: TreeListItem[];
   onSave: (tree: TreeListItem[]) => void;
   onClose: () => void;
@@ -18,7 +23,7 @@ interface UiNode {
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
 export const TreeListEditorPanel: React.FC<Props> = ({
-  circleSlashTitles,
+  circleSlashItems,
   initialTree,
   onSave,
   onClose,
@@ -36,28 +41,30 @@ export const TreeListEditorPanel: React.FC<Props> = ({
         used.add(n.id);
         return {
           id: n.id,
-          title: (n.title ?? n.id) as string,
+          title: n.title ?? n.id,
           children: fromTree(n.children ?? []),
         };
       });
 
     const tree = initialTree ? fromTree(initialTree) : [];
 
-    // 누락된 circleslash → root 자동 추가
-    circleSlashTitles.forEach(id => {
-      if (!used.has(id)) {
-        tree.push({ id, title: id, children: [] });
+    // 트리에 없는 circleslash → root 자동 추가
+    circleSlashItems.forEach(item => {
+      if (!used.has(item.id)) {
+        tree.push({
+          id: item.id,
+          title: item.title,
+          children: [],
+        });
       }
     });
 
-    return tree;
-  }, [circleSlashTitles, initialTree]);
+    console.log('[TreeListEditorPanel] circleSlashItems', circleSlashItems);
+    console.log('[TreeListEditorPanel] initialTree', initialTree);
+    console.log('[TreeListEditorPanel] built tree', tree);
 
-  const isDescendant = (parent: UiNode, childId: string): boolean => {
-    return parent.children.some(
-      c => c.id === childId || isDescendant(c, childId)
-    );
-  };
+    return tree;
+  }, [circleSlashItems, initialTree]);
 
   const [tree, setTree] = useState<UiNode[]>(initialUiTree);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -77,15 +84,6 @@ export const TreeListEditorPanel: React.FC<Props> = ({
     return out;
   };
 
-  const getDepth = (nodes: UiNode[], id: string, depth = 1): number | null => {
-    for (const n of nodes) {
-      if (n.id === id) return depth;
-      const d = getDepth(n.children, id, depth + 1);
-      if (d) return d;
-    }
-    return null;
-  };
-
   const findNode = (nodes: UiNode[], id: string): UiNode | null => {
     for (const n of nodes) {
       if (n.id === id) return n;
@@ -95,36 +93,30 @@ export const TreeListEditorPanel: React.FC<Props> = ({
     return null;
   };
 
-  const filterTopLevelSelection = (nodes: UiNode[], selected: string[]) => {
-    return selected.filter(id => {
+  const isDescendant = (parent: UiNode, childId: string): boolean =>
+    parent.children.some(c => c.id === childId || isDescendant(c, childId));
+
+  const filterTopLevelSelection = (nodes: UiNode[], selected: string[]) =>
+    selected.filter(id => {
       const node = findNode(nodes, id);
       if (!node) return false;
-
       return !selected.some(otherId => {
         if (otherId === id) return false;
         const other = findNode(nodes, otherId);
         return other ? isDescendant(other, id) : false;
       });
     });
-  };
 
-  // ✅ subtree 전체 제거(복사/잔상 버그 방지)
+  // 🔥 subtree 전체 제거 (복사/잔상 방지)
   const removeMany = (nodes: UiNode[], removeIds: Set<string>): UiNode[] => {
     const walk = (list: UiNode[]): UiNode[] => {
       const result: UiNode[] = [];
-
       for (const n of list) {
         if (removeIds.has(n.id)) continue;
-
-        result.push({
-          ...n,
-          children: walk(n.children),
-        });
+        result.push({ ...n, children: walk(n.children) });
       }
-
       return result;
     };
-
     return walk(nodes);
   };
 
@@ -142,52 +134,52 @@ export const TreeListEditorPanel: React.FC<Props> = ({
           }
     );
 
+  /**
+   * depth 제한 (최대 3단계)
+   */
+  const getDepth = (nodes: UiNode[], id: string, depth = 1): number | null => {
+    for (const n of nodes) {
+      if (n.id === id) return depth;
+      const d = getDepth(n.children, id, depth + 1);
+      if (d) return d;
+    }
+    return null;
+  };
+
+  const maxDepthOf = (n: UiNode): number =>
+    n.children.length ? 1 + Math.max(...n.children.map(maxDepthOf)) : 1;
+
   const wouldExceedDepth = (
     nodes: UiNode[],
     targetId: string,
     movingRoots: UiNode[]
-  ): boolean => {
+  ) => {
     const targetDepth = getDepth(nodes, targetId);
     if (!targetDepth) return true;
-
-    const maxDepthOf = (n: UiNode): number => {
-      if (!n.children.length) return 1;
-      return 1 + Math.max(...n.children.map(maxDepthOf));
-    };
-
-    const movingMax = movingRoots.length
-      ? Math.max(...movingRoots.map(maxDepthOf))
-      : 1;
-
-    // targetDepth(=부모 깊이) + movingMax(=서브트리 깊이) - 1 <= 3
-    return targetDepth + movingMax > 3;
+    const movingDepth = Math.max(...movingRoots.map(maxDepthOf));
+    return targetDepth + movingDepth > 3;
   };
 
   /**
    * ---------------------------------
-   * 3. Drag & Drop (다중 선택)
+   * 3. Drag & Drop
    * ---------------------------------
    */
   const handleDrop = (targetId: string) => {
-    if (draggingIds.length === 0) return;
-    if (draggingIds.includes(targetId)) return;
+    if (!draggingIds.length || draggingIds.includes(targetId)) return;
 
-    // 부모-자식 중복 선택 제거
     const topLevelIds = filterTopLevelSelection(tree, draggingIds);
-
-    const movingNodes: UiNode[] = topLevelIds
+    const movingNodes = topLevelIds
       .map(id => findNode(tree, id))
       .filter(Boolean)
       .map(n => clone(n!));
 
-    // ✅ depth 3 제한(이동 후 기준)
     if (wouldExceedDepth(tree, targetId, movingNodes)) {
       alert('최대 3단계까지만 허용됩니다.');
       return;
     }
 
     const removeSet = new Set(topLevelIds);
-
     let next = removeMany(tree, removeSet);
     next = insertAsChild(next, targetId, movingNodes);
 
@@ -231,10 +223,9 @@ export const TreeListEditorPanel: React.FC<Props> = ({
               const a = flat.findIndex(n => n.id === lastSelectedId);
               const b = flat.findIndex(n => n.id === node.id);
               if (a >= 0 && b >= 0) {
-                const range = flat
-                  .slice(Math.min(a, b), Math.max(a, b) + 1)
-                  .map(n => n.id);
-                setSelectedIds(range);
+                setSelectedIds(
+                  flat.slice(Math.min(a, b), Math.max(a, b) + 1).map(n => n.id)
+                );
               }
             } else if (e.ctrlKey || e.metaKey) {
               setSelectedIds(prev =>
@@ -291,11 +282,9 @@ export const TreeListEditorPanel: React.FC<Props> = ({
         <div style={{ padding: 12, fontWeight: 600 }}>
           ⌀ CircleSlash Tree Editor
         </div>
-
         <div style={{ flex: 1, overflow: 'auto', padding: 12 }}>
           {tree.map(n => renderNode(n))}
         </div>
-
         <div
           style={{
             padding: 12,

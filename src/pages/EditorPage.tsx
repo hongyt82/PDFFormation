@@ -679,20 +679,53 @@ export function EditorPage() {
 
       {isTreeEditorOpen && (
         <TreeListEditorPanel
-          circleSlashTitles={wsRef.current?.getAllCircleSlashItems() ?? []}
+          circleSlashItems={wsRef.current?.getAllCircleSlashItems() ?? []}
           initialTree={
             treeEditorMode === 'edit' ? constraintDoc?.treelist : undefined
           }
           onSave={tree => {
-            setConstraintDoc(prev => ({
-              ...prev,
-              treelist: tree, // 전체 덮어쓰기
-            }));
-            alert('treelist가 저장되었습니다.');
+            setConstraintDoc(prev => {
+              if (!prev) return prev;
+
+              // 1️ treelist 저장
+              const nextDoc = {
+                ...prev,
+                treelist: tree,
+              };
+
+              // 2 treelist id → overlay id 매핑 생성
+              // (circleSlashItems 는 overlay.id 리스트)
+              const overlayIds = new Set(
+                (wsRef.current?.getAllCircleSlashItems() ?? []).map(o => o.id)
+              );
+
+              // 3 모든 treelist 노드를 순회하며
+              //     rule.id 를 overlay.id 로 강제 맞춤
+              const rewriteRules = (nodes: any[]) => {
+                nodes.forEach(n => {
+                  if (overlayIds.has(n.id)) {
+                    // 🔥 n.id 가 overlay.id 인 경우만 rule 생성
+                    ensureComponentRule(
+                      /* page */ pageInfo.current,
+                      /* id */ n.id,
+                      /* type */ 'circleslash'
+                    );
+                  }
+                  if (Array.isArray(n.children)) {
+                    rewriteRules(n.children);
+                  }
+                });
+              };
+
+              rewriteRules(tree);
+
+              return nextDoc;
+            });
+
+            alert('treelist + rule 매핑이 저장되었습니다.');
           }}
           onClose={() => setIsTreeEditorOpen(false)}
         />
-
       )}
 
       {/* 🔹 Rule 목록 토글 버튼 & 패널 */}
