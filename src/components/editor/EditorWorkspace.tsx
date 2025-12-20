@@ -257,11 +257,28 @@ export const EditorWorkspace = forwardRef<
     };
   };
 
+  // const nextId = (type: OverlayType, page: number) => {
+  //   const cur = ++(seqRef.current as any)[type];
+  //   const p = String(page).padStart(3, '0');
+  //   const c = String(cur).padStart(4, '0');
+  //   return `${docKey}${p}${c}`.slice(0, 12);
+  // };
   const nextId = (type: OverlayType, page: number) => {
     const cur = ++(seqRef.current as any)[type];
     const p = String(page).padStart(3, '0');
     const c = String(cur).padStart(4, '0');
-    return `${docKey}${p}${c}`.slice(0, 12);
+
+    const id = `${docKey}${p}${c}`.slice(0, 12);
+
+    console.warn('[nextId CALLED]', {
+      type,
+      page,
+      seq: cur,
+      id,
+      stack: new Error().stack,
+    });
+
+    return id;
   };
 
   const selectedInPage = () =>

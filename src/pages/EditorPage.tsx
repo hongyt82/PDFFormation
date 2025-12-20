@@ -415,6 +415,8 @@ export function EditorPage() {
           onLoadConstraintJson={handleLoadConstraintJson}
           // treelist 생성
           onCreateTreeList={() => {
+            const items = wsRef.current?.getAllCircleSlashItems() ?? [];
+            console.warn('[TreeList OPEN]', items);
             setTreeEditorMode('create');
             setIsTreeEditorOpen(true);
           }}
