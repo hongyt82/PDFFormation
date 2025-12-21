@@ -441,7 +441,7 @@ export const ViewerWorkspace = forwardRef<
   }, [constraintDoc]);
 
   // ---------------------------------------------------------------------------
-  // 제약 엔진 연동
+  // Rule 엔진 연동
   // ---------------------------------------------------------------------------
   const applyConstraintsForOverlay = (uid: string, rawValue: string) => {
     if (!constraintDoc) return;

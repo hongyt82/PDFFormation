@@ -24,7 +24,7 @@ export interface ComponentPosition {
 }
 
 /**
- * 경계 제약 결과 인터페이스
+ * 경계 Rule 결과 인터페이스
  */
 export interface BoundaryConstraintResult {
   x: number;
@@ -316,7 +316,7 @@ export function calculateBoundaryUsage(position: ComponentPosition): number {
 }
 
 /**
- * 로그용: 경계 제약 정보 출력
+ * 로그용: 경계 Rule 정보 출력
  */
 export function logBoundaryConstraint(
   componentId: string,

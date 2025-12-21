@@ -70,7 +70,7 @@ interface EditorHeaderProps {
   onZoomIn?: () => void;
   onZoomOut?: () => void;
 
-  // 제약 JSON 저장
+  // Rule JSON 저장
   onSaveConstraintJson?: () => void;
   onLoadConstraintJson?: (file: File) => void;
 
@@ -162,14 +162,14 @@ export function EditorHeader({
 
   const pickConstraintJsonFile = () => {
     if (!hasPdfLoaded) {
-      alert('먼저 PDF를 불러온 후 제약 JSON을 불러와 주세요.');
-      console.warn('[EditorHeader] 제약 JSON 불러오기 차단: PDF 미로드');
+      alert('먼저 PDF를 불러온 후 Rule JSON을 불러와 주세요.');
+      console.warn('[EditorHeader] Rule JSON 불러오기 차단: PDF 미로드');
       return;
     }
 
     if (!onLoadConstraintJson) {
       console.warn('[EditorHeader] onLoadConstraintJson 핸들러가 없습니다.');
-      alert('제약 JSON 로드 핸들러가 연결되어 있지 않습니다.');
+      alert('Rule JSON 로드 핸들러가 연결되어 있지 않습니다.');
       return;
     }
 
@@ -179,7 +179,7 @@ export function EditorHeader({
     input.onchange = () => {
       const f = input.files?.[0];
       if (!f) return;
-      console.log('[EditorHeader] 제약 JSON 파일 선택:', {
+      console.log('[EditorHeader] Rule JSON 파일 선택:', {
         name: f.name,
         size: f.size,
       });
@@ -346,10 +346,10 @@ export function EditorHeader({
             onClick={pickConstraintJsonFile}
             disabled={!hasPdfLoaded}
             title={
-              hasPdfLoaded ? '제약 JSON 불러오기' : '먼저 PDF를 불러와야 합니다'
+              hasPdfLoaded ? 'Rule JSON 불러오기' : '먼저 PDF를 불러와야 합니다'
             }
           >
-            제약 불러오기
+            Rule 불러오기
           </Button>
           <Button
             variant="ghost"
@@ -359,11 +359,11 @@ export function EditorHeader({
             disabled={!hasPdfLoaded}
             title={
               hasPdfLoaded
-                ? '현재 제약 조건을 JSON 파일로 저장'
+                ? '현재 Rule 조건을 JSON 파일로 저장'
                 : '먼저 PDF를 불러와야 합니다'
             }
           >
-            제약 저장(다른 이름)
+            Rule 저장(다른 이름)
           </Button>
 
           {/* ✅ 체크박스 자동 배치 버튼 */}

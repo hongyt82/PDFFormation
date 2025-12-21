@@ -63,7 +63,7 @@ export function ViewerHeader({
 
   const pickConstraintJson = () => {
     if (!hasPdfLoaded) {
-      alert('먼저 PDF를 불러온 후 제약 JSON을 불러와 주세요.');
+      alert('먼저 PDF를 불러온 후 Rule JSON을 불러와 주세요.');
       return;
     }
     const input = document.createElement('input');
@@ -120,10 +120,10 @@ export function ViewerHeader({
           }`}
           disabled={!hasPdfLoaded}
           title={
-            hasPdfLoaded ? '제약 JSON 불러오기' : '먼저 PDF를 불러와야 합니다'
+            hasPdfLoaded ? 'Rule JSON 불러오기' : '먼저 PDF를 불러와야 합니다'
           }
         >
-          제약 불러오기
+          Rule 불러오기
         </Button>
       </div>
 

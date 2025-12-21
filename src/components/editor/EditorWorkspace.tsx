@@ -687,7 +687,7 @@ export const EditorWorkspace = forwardRef<
 
       if (looksLikeConstraint) {
         alert(
-          '이 파일은 "제약 JSON"으로 보입니다.\n상단의 "제약 불러오기" 버튼을 사용해 주세요.'
+          '이 파일은 "Rule JSON"으로 보입니다.\n상단의 "Rule 불러오기" 버튼을 사용해 주세요.'
         );
         return;
       }
@@ -803,73 +803,65 @@ export const EditorWorkspace = forwardRef<
       baseHeight: FIXED_H,
     });
 
-    if (boxes.length === 0) {
-      console.log('[EditorWorkspace] glyph 기반 체크박스 감지 결과 없음');
-      return;
-    }
+    if (boxes.length === 0) return;
 
     pushUndoSnapshot();
 
-    setOverlays(prev => {
-      const next = [...prev];
-      const existingIds = new Set(next.map(o => o.id)); // ★ 추가
-      const epsilon = 0.002;
+    const epsilon = 0.002;
+    const created: OverlayItem[] = [];
+    const existingIds = new Set(overlays.map(o => o.id));
 
-      for (const b of boxes) {
-        const exists = next.some(
-          o =>
-            o.page === b.page &&
-            o.type === 'checkbox' &&
-            Math.abs(o.xPct - b.xPct) < epsilon &&
-            Math.abs(o.yPct - b.yPct) < epsilon
-        );
-        if (exists) continue;
+    for (const b of boxes) {
+      const exists = overlays.some(
+        o =>
+          o.page === b.page &&
+          o.type === 'checkbox' &&
+          Math.abs(o.xPct - b.xPct) < epsilon &&
+          Math.abs(o.yPct - b.yPct) < epsilon
+      );
+      if (exists) continue;
 
-        const newW = b.wPct;
-        const newH = b.hPct;
-        const cx = b.xPct + b.wPct / 2;
-        const cy = b.yPct + b.hPct / 2;
+      const newW = b.wPct;
+      const newH = b.hPct;
+      const cx = b.xPct + b.wPct / 2;
+      const cy = b.yPct + b.hPct / 2;
 
-        let adjX = 0;
-        let adjY = 0;
-
-        if (b.hPct < 0.015) {
-          adjX = -0.003;
-          adjY = -0.0035;
-        }
-
-        let x = cx - newW / 2 + adjX;
-        let y = cy - newH / 2 + adjY;
-
-        const maxX = 1 - newW;
-        const maxY = 1 - newH;
-
-        x = Math.max(0, Math.min(maxX, x));
-        y = Math.max(0, Math.min(maxY, y));
-
-        // ★ ID 중복 방지
-        let newId = nextId('checkbox', b.page);
-        while (existingIds.has(newId)) {
-          newId = nextId('checkbox', b.page);
-        }
-        existingIds.add(newId);
-
-        next.push({
-          uid: `checkbox-${Date.now()}-${Math.random()}`,
-          id: newId,
-          title: newId,
-          type: 'checkbox',
-          page: b.page,
-          xPct: x,
-          yPct: y,
-          wPct: newW,
-          hPct: newH,
-          value: 'n',
-        });
+      let adjX = 0;
+      let adjY = 0;
+      if (b.hPct < 0.015) {
+        adjX = -0.003;
+        adjY = -0.0035;
       }
 
-      return next;
-    });
+      let x = cx - newW / 2 + adjX;
+      let y = cy - newH / 2 + adjY;
+
+      x = Math.max(0, Math.min(1 - newW, x));
+      y = Math.max(0, Math.min(1 - newH, y));
+
+      let newId = nextId('checkbox', b.page);
+      while (existingIds.has(newId)) {
+        newId = nextId('checkbox', b.page);
+      }
+      existingIds.add(newId);
+
+      created.push({
+        uid: `checkbox-${Date.now()}-${Math.random()}`,
+        id: newId,
+        title: newId,
+        type: 'checkbox',
+        page: b.page,
+        xPct: x,
+        yPct: y,
+        wPct: newW,
+        hPct: newH,
+        value: 'n',
+      });
+    }
+
+    if (created.length > 0) {
+      setOverlays(prev => [...prev, ...created]);
+    }
   };
 
   // ===== 숫자 패턴 기반 circleslash 자동 감지 =====
@@ -878,77 +870,58 @@ export const EditorWorkspace = forwardRef<
     if (!pdfDoc) return;
 
     const boxes = await detectTextPatternBoxesInPdf(pdfDoc, {
-      patterns: [
-        /^\d+\.\d+$/, // 숫자.숫자
-        /^\d+\.\d+\.\d+$/, // 숫자.숫자.숫자
-      ],
-      place: 'left', // 패턴 왼쪽에 배치
+      patterns: [/^\d+\.\d+$/, /^\d+\.\d+\.\d+$/],
+      place: 'left',
       inflatePx: 2,
       minTextHeightPx: 6,
       baseWidth: FIXED_W,
       baseHeight: FIXED_H,
     });
 
-    if (boxes.length === 0) {
-      console.log(
-        '[EditorWorkspace] 숫자 패턴 기반 circleslash 감지 결과 없음'
-      );
-      return;
-    }
+    if (boxes.length === 0) return;
 
     pushUndoSnapshot();
 
-    setOverlays(prev => {
-      const next = [...prev];
-      const existingIds = new Set(next.map(o => o.id));
-      const epsilon = 0.002;
+    const epsilon = 0.002;
+    const created: OverlayItem[] = [];
+    const existing = new Set(overlays.map(o => o.id));
 
-      for (const b of boxes) {
-        const exists = next.some(
-          o =>
-            o.page === b.page &&
-            o.type === 'circleslash' &&
-            Math.abs(o.xPct - b.xPct) < epsilon &&
-            Math.abs(o.yPct - b.yPct) < epsilon
-        );
-        if (exists) continue;
+    for (const b of boxes) {
+      const exists = overlays.some(
+        o =>
+          o.page === b.page &&
+          o.type === 'circleslash' &&
+          Math.abs(o.xPct - b.xPct) < epsilon &&
+          Math.abs(o.yPct - b.yPct) < epsilon
+      );
+      if (exists) continue;
 
-        const newW = b.wPct;
-        const newH = b.hPct;
-        const cx = b.xPct + b.wPct / 2;
-        const cy = b.yPct + b.hPct / 2;
-
-        let x = cx - newW / 2;
-        let y = cy - newH / 2;
-
-        const maxX = 1 - newW;
-        const maxY = 1 - newH;
-
-        x = Math.max(0, Math.min(maxX, x));
-        y = Math.max(0, Math.min(maxY, y));
-
-        let newId = nextId('circleslash', b.page);
-        while (existingIds.has(newId)) {
-          newId = nextId('circleslash', b.page);
-        }
-        existingIds.add(newId);
-
-        next.push({
-          uid: `circleslash-${Date.now()}-${Math.random()}`,
-          id: newId,
-          title: b.text,
-          type: 'circleslash',
-          page: b.page,
-          xPct: x,
-          yPct: y,
-          wPct: newW,
-          hPct: newH,
-          value: '',
-        });
+      let newId = nextId('circleslash', b.page);
+      while (existing.has(newId)) {
+        newId = nextId('circleslash', b.page);
       }
+      existing.add(newId);
 
-      return next;
-    });
+      const x = Math.max(0, Math.min(1 - b.wPct, b.xPct));
+      const y = Math.max(0, Math.min(1 - b.hPct, b.yPct));
+
+      created.push({
+        uid: `circleslash-${Date.now()}-${Math.random()}`,
+        id: newId,
+        title: b.text,
+        type: 'circleslash',
+        page: b.page,
+        xPct: x,
+        yPct: y,
+        wPct: b.wPct,
+        hPct: b.hPct,
+        value: '',
+      });
+    }
+
+    if (created.length) {
+      setOverlays(prev => [...prev, ...created]);
+    }
   };
 
   // ===== Selection / 마퀴 / 그룹 드래그 - 마우스 핸들러 =====

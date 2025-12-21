@@ -185,7 +185,7 @@ export function EditorPage() {
   // ===== constraint JSON 저장 =====
   const handleSaveConstraintJson = () => {
     if (!constraintDoc || !constraintDoc.pages.length) {
-      alert('저장할 제약 조건 데이터가 없습니다.');
+      alert('저장할 Rule 조건 데이터가 없습니다.');
       return;
     }
 
@@ -193,7 +193,7 @@ export function EditorPage() {
       (currentFile?.replace(/\.[^/.]+$/, '') || 'constraints') + '_rules';
 
     const input = window.prompt(
-      '저장할 제약 JSON 파일명을 입력하세요 (확장자 없이 또는 .json 포함):',
+      '저장할 Rule JSON 파일명을 입력하세요 (확장자 없이 또는 .json 포함):',
       defaultBase
     );
 
