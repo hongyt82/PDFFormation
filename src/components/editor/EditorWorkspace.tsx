@@ -791,8 +791,6 @@ export const EditorWorkspace = forwardRef<
   };
 
   // ===== 글리프 기반 체크박스 자동 감지 =====
-
-  // ===== 글리프 기반 체크박스 자동 감지 =====
   const autoDetectGlyphCheckboxes = async () => {
     if (!pdfDoc) return;
 
@@ -861,9 +859,7 @@ export const EditorWorkspace = forwardRef<
     });
   };
 
-
   // ===== 숫자 패턴 기반 circleslash 자동 감지 =====
-
   const autoDetectCircleSlashByNumber = async () => {
     if (!pdfDoc) return;
 
