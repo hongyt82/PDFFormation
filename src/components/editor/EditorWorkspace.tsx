@@ -792,6 +792,7 @@ export const EditorWorkspace = forwardRef<
 
   // ===== 글리프 기반 체크박스 자동 감지 =====
 
+  // ===== 글리프 기반 체크박스 자동 감지 =====
   const autoDetectGlyphCheckboxes = async () => {
     if (!pdfDoc) return;
 
@@ -808,61 +809,58 @@ export const EditorWorkspace = forwardRef<
     pushUndoSnapshot();
 
     const epsilon = 0.002;
-    const created: OverlayItem[] = [];
-    const existingIds = new Set(overlays.map(o => o.id));
 
-    for (const b of boxes) {
-      const exists = overlays.some(
-        o =>
-          o.page === b.page &&
-          o.type === 'checkbox' &&
-          Math.abs(o.xPct - b.xPct) < epsilon &&
-          Math.abs(o.yPct - b.yPct) < epsilon
-      );
-      if (exists) continue;
+    setOverlays(prev => {
+      const next = [...prev];
+      const existingIds = new Set(next.map(o => o.id));
 
-      const newW = b.wPct;
-      const newH = b.hPct;
-      const cx = b.xPct + b.wPct / 2;
-      const cy = b.yPct + b.hPct / 2;
+      for (const b of boxes) {
+        const exists = next.some(
+          o =>
+            o.page === b.page &&
+            o.type === 'checkbox' &&
+            Math.abs(o.xPct - b.xPct) < epsilon &&
+            Math.abs(o.yPct - b.yPct) < epsilon
+        );
+        if (exists) continue;
 
-      let adjX = 0;
-      let adjY = 0;
-      if (b.hPct < 0.015) {
-        adjX = -0.003;
-        adjY = -0.0035;
+        let newId = nextId('checkbox', b.page);
+        while (existingIds.has(newId)) {
+          newId = nextId('checkbox', b.page);
+        }
+        existingIds.add(newId);
+
+        const cx = b.xPct + b.wPct / 2;
+        const cy = b.yPct + b.hPct / 2;
+
+        let adjX = 0;
+        let adjY = 0;
+        if (b.hPct < 0.015) {
+          adjX = -0.003;
+          adjY = -0.0035;
+        }
+
+        const x = Math.max(0, Math.min(1 - b.wPct, cx - b.wPct / 2 + adjX));
+        const y = Math.max(0, Math.min(1 - b.hPct, cy - b.hPct / 2 + adjY));
+
+        next.push({
+          uid: `checkbox-${Date.now()}-${Math.random()}`,
+          id: newId,
+          title: newId,
+          type: 'checkbox',
+          page: b.page,
+          xPct: x,
+          yPct: y,
+          wPct: b.wPct,
+          hPct: b.hPct,
+          value: 'n',
+        });
       }
 
-      let x = cx - newW / 2 + adjX;
-      let y = cy - newH / 2 + adjY;
-
-      x = Math.max(0, Math.min(1 - newW, x));
-      y = Math.max(0, Math.min(1 - newH, y));
-
-      let newId = nextId('checkbox', b.page);
-      while (existingIds.has(newId)) {
-        newId = nextId('checkbox', b.page);
-      }
-      existingIds.add(newId);
-
-      created.push({
-        uid: `checkbox-${Date.now()}-${Math.random()}`,
-        id: newId,
-        title: newId,
-        type: 'checkbox',
-        page: b.page,
-        xPct: x,
-        yPct: y,
-        wPct: newW,
-        hPct: newH,
-        value: 'n',
-      });
-    }
-
-    if (created.length > 0) {
-      setOverlays(prev => [...prev, ...created]);
-    }
+      return next;
+    });
   };
+
 
   // ===== 숫자 패턴 기반 circleslash 자동 감지 =====
 
@@ -883,45 +881,46 @@ export const EditorWorkspace = forwardRef<
     pushUndoSnapshot();
 
     const epsilon = 0.002;
-    const created: OverlayItem[] = [];
-    const existing = new Set(overlays.map(o => o.id));
 
-    for (const b of boxes) {
-      const exists = overlays.some(
-        o =>
-          o.page === b.page &&
-          o.type === 'circleslash' &&
-          Math.abs(o.xPct - b.xPct) < epsilon &&
-          Math.abs(o.yPct - b.yPct) < epsilon
-      );
-      if (exists) continue;
+    setOverlays(prev => {
+      const next = [...prev];
+      const existingIds = new Set(next.map(o => o.id));
 
-      let newId = nextId('circleslash', b.page);
-      while (existing.has(newId)) {
-        newId = nextId('circleslash', b.page);
+      for (const b of boxes) {
+        const exists = next.some(
+          o =>
+            o.page === b.page &&
+            o.type === 'circleslash' &&
+            Math.abs(o.xPct - b.xPct) < epsilon &&
+            Math.abs(o.yPct - b.yPct) < epsilon
+        );
+        if (exists) continue;
+
+        let newId = nextId('circleslash', b.page);
+        while (existingIds.has(newId)) {
+          newId = nextId('circleslash', b.page);
+        }
+        existingIds.add(newId);
+
+        const x = Math.max(0, Math.min(1 - b.wPct, b.xPct));
+        const y = Math.max(0, Math.min(1 - b.hPct, b.yPct));
+
+        next.push({
+          uid: `circleslash-${Date.now()}-${Math.random()}`,
+          id: newId,
+          title: b.text,
+          type: 'circleslash',
+          page: b.page,
+          xPct: x,
+          yPct: y,
+          wPct: b.wPct,
+          hPct: b.hPct,
+          value: '',
+        });
       }
-      existing.add(newId);
 
-      const x = Math.max(0, Math.min(1 - b.wPct, b.xPct));
-      const y = Math.max(0, Math.min(1 - b.hPct, b.yPct));
-
-      created.push({
-        uid: `circleslash-${Date.now()}-${Math.random()}`,
-        id: newId,
-        title: b.text,
-        type: 'circleslash',
-        page: b.page,
-        xPct: x,
-        yPct: y,
-        wPct: b.wPct,
-        hPct: b.hPct,
-        value: '',
-      });
-    }
-
-    if (created.length) {
-      setOverlays(prev => [...prev, ...created]);
-    }
+      return next;
+    });
   };
 
   // ===== Selection / 마퀴 / 그룹 드래그 - 마우스 핸들러 =====
