@@ -1,6 +1,7 @@
 // src/components/editor/TreeListEditorPanel.tsx
 import React, { useMemo, useState } from 'react';
 import type { TreeListItem } from '../../types/constraints';
+import { Rnd } from 'react-rnd';
 
 interface CircleSlashItem {
   id: string;
@@ -70,6 +71,8 @@ export const TreeListEditorPanel: React.FC<Props> = ({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [lastSelectedId, setLastSelectedId] = useState<string | null>(null);
   const [draggingIds, setDraggingIds] = useState<string[]>([]);
+  const [size, setSize] = useState({ width: 520, height: 600 });
+  const [position, setPosition] = useState({ x: 100, y: 80 });
 
   /**
    * ---------------------------------
@@ -107,7 +110,7 @@ export const TreeListEditorPanel: React.FC<Props> = ({
       });
     });
 
-  // 🔥 subtree 전체 제거 (복사/잔상 방지)
+  // subtree 전체 제거 (복사/잔상 방지)
   const removeMany = (nodes: UiNode[], removeIds: Set<string>): UiNode[] => {
     const walk = (list: UiNode[]): UiNode[] => {
       const result: UiNode[] = [];
@@ -248,43 +251,49 @@ export const TreeListEditorPanel: React.FC<Props> = ({
             userSelect: 'none',
           }}
         >
-          <span style={{ fontWeight: 500 }}>{node.title}</span>
+          <b>{node.title}</b>
           <span style={{ marginLeft: 6, fontSize: 11, color: '#6b7280' }}>
             ({node.id})
           </span>
         </div>
-
         {node.children.map(c => renderNode(c, depth + 1))}
       </div>
     );
   };
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0,0,0,0.45)',
-        zIndex: 1000,
+    <Rnd
+      size={size}
+      position={position}
+      onDragStop={(_, d) => setPosition({ x: d.x, y: d.y })}
+      onResizeStop={(_, __, ref, ___, pos) => {
+        setSize({ width: ref.offsetWidth, height: ref.offsetHeight });
+        setPosition(pos);
       }}
+      minWidth={420}
+      minHeight={300}
+      bounds="window"
+      dragHandleClassName="cst-drag-handle"
+      style={{ zIndex: 1000, position: 'fixed' }}
     >
-      <div
-        style={{
-          width: 520,
-          height: '80vh',
-          margin: '40px auto',
-          background: '#fff',
-          borderRadius: 8,
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
-        <div style={{ padding: 12, fontWeight: 600 }}>
+      <div className="w-full h-full bg-white rounded-lg shadow-xl flex flex-col overflow-hidden">
+        <div
+          className="cst-drag-handle"
+          style={{
+            padding: 12,
+            fontWeight: 600,
+            cursor: 'move',
+            borderBottom: '1px solid #e5e7eb',
+            userSelect: 'none',
+          }}
+        >
           ⌀ CircleSlash Tree Editor
         </div>
+
         <div style={{ flex: 1, overflow: 'auto', padding: 12 }}>
           {tree.map(n => renderNode(n))}
         </div>
+
         <div
           style={{
             padding: 12,
@@ -304,6 +313,6 @@ export const TreeListEditorPanel: React.FC<Props> = ({
           </button>
         </div>
       </div>
-    </div>
+    </Rnd>
   );
 };
