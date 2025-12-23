@@ -18,6 +18,7 @@ import { useConstraintStore } from '../stores/constraintStore';
 import { saveAs } from 'file-saver';
 import { ConstraintEditorPanel } from '../components/editor/ConstraintEditorPanel';
 import { ConstraintRuleListPanel } from '../components/editor/ConstraintRuleListPanel';
+import { TreeListEditorPanel } from '../components/editor/TreeListEditorPanel';
 
 // V1 과 동일한 A4 비율 기준
 const DESIGN_RATIO = PDF_BOUNDARY.height / PDF_BOUNDARY.width; // 736/520
@@ -90,6 +91,11 @@ export function EditorPage() {
   });
 
   const [isRuleListOpen, setIsRuleListOpen] = useState(false);
+
+  const [isTreeEditorOpen, setIsTreeEditorOpen] = useState(false);
+  const [treeEditorMode, setTreeEditorMode] = useState<'create' | 'edit'>(
+    'create'
+  );
 
   // ===== 스케일 계산 (V1 방식 + 줌 반영) =====
   const recalcScale = useCallback(() => {
@@ -179,7 +185,7 @@ export function EditorPage() {
   // ===== constraint JSON 저장 =====
   const handleSaveConstraintJson = () => {
     if (!constraintDoc || !constraintDoc.pages.length) {
-      alert('저장할 제약 조건 데이터가 없습니다.');
+      alert('저장할 Rule 조건 데이터가 없습니다.');
       return;
     }
 
@@ -187,7 +193,7 @@ export function EditorPage() {
       (currentFile?.replace(/\.[^/.]+$/, '') || 'constraints') + '_rules';
 
     const input = window.prompt(
-      '저장할 제약 JSON 파일명을 입력하세요 (확장자 없이 또는 .json 포함):',
+      '저장할 Rule JSON 파일명을 입력하세요 (확장자 없이 또는 .json 포함):',
       defaultBase
     );
 
@@ -407,6 +413,21 @@ export function EditorPage() {
           onZoomOut={handleZoomOut}
           onSaveConstraintJson={handleSaveConstraintJson}
           onLoadConstraintJson={handleLoadConstraintJson}
+          // treelist 생성
+          onCreateTreeList={() => {
+            const items = wsRef.current?.getAllCircleSlashItems() ?? [];
+            console.warn('[TreeList OPEN]', items);
+            setTreeEditorMode('create');
+            setIsTreeEditorOpen(true);
+          }}
+          onEditTreeList={() => {
+            if (!constraintDoc?.treelist) {
+              alert('기존 treelist가 없습니다. 새로 생성해야 합니다.');
+              return;
+            }
+            setTreeEditorMode('edit');
+            setIsTreeEditorOpen(true);
+          }}
         />
       </div>
 
@@ -655,6 +676,57 @@ export function EditorPage() {
             setConstraintSelection(null);
             alert('rule 이 삭제되었습니다.');
           }}
+        />
+      )}
+
+      {isTreeEditorOpen && (
+        <TreeListEditorPanel
+          circleSlashItems={wsRef.current?.getAllCircleSlashItems() ?? []}
+          initialTree={
+            treeEditorMode === 'edit' ? constraintDoc?.treelist : undefined
+          }
+          onSave={tree => {
+            setConstraintDoc(prev => {
+              if (!prev) return prev;
+
+              // 1️ treelist 저장
+              const nextDoc = {
+                ...prev,
+                treelist: tree,
+              };
+
+              // 2 treelist id → overlay id 매핑 생성
+              // (circleSlashItems 는 overlay.id 리스트)
+              const overlayIds = new Set(
+                (wsRef.current?.getAllCircleSlashItems() ?? []).map(o => o.id)
+              );
+
+              // 3 모든 treelist 노드를 순회하며
+              //     rule.id 를 overlay.id 로 강제 맞춤
+              const rewriteRules = (nodes: any[]) => {
+                nodes.forEach(n => {
+                  if (overlayIds.has(n.id)) {
+                    // 🔥 n.id 가 overlay.id 인 경우만 rule 생성
+                    ensureComponentRule(
+                      /* page */ pageInfo.current,
+                      /* id */ n.id,
+                      /* type */ 'circleslash'
+                    );
+                  }
+                  if (Array.isArray(n.children)) {
+                    rewriteRules(n.children);
+                  }
+                });
+              };
+
+              rewriteRules(tree);
+
+              return nextDoc;
+            });
+
+            alert('treelist + rule 매핑이 저장되었습니다.');
+          }}
+          onClose={() => setIsTreeEditorOpen(false)}
         />
       )}
 

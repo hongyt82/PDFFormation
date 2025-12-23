@@ -31,6 +31,7 @@ export type OverlayType =
 export interface OverlayItem {
   uid: string;
   id: string;
+  title: string;
   type: OverlayType;
   xPct: number;
   yPct: number;
@@ -132,6 +133,11 @@ export interface EditorWorkspaceHandle {
 
   // 선택된 컴포넌트 ID
   getSelectedOverlayIds: () => string[];
+
+  // treelist용: 현재 문서의 모든 circleslash title 목록
+  // getAllCircleSlashTitles: () => string[];
+
+  getAllCircleSlashItems: () => { id: string; title: string }[];
 }
 
 // ============================================================================
@@ -251,11 +257,28 @@ export const EditorWorkspace = forwardRef<
     };
   };
 
+  // const nextId = (type: OverlayType, page: number) => {
+  //   const cur = ++(seqRef.current as any)[type];
+  //   const p = String(page).padStart(3, '0');
+  //   const c = String(cur).padStart(4, '0');
+  //   return `${docKey}${p}${c}`.slice(0, 12);
+  // };
   const nextId = (type: OverlayType, page: number) => {
     const cur = ++(seqRef.current as any)[type];
     const p = String(page).padStart(3, '0');
     const c = String(cur).padStart(4, '0');
-    return `${docKey}${p}${c}`.slice(0, 12);
+
+    const id = `${docKey}${p}${c}`.slice(0, 12);
+
+    console.warn('[nextId CALLED]', {
+      type,
+      page,
+      seq: cur,
+      id,
+      stack: new Error().stack,
+    });
+
+    return id;
   };
 
   const selectedInPage = () =>
@@ -499,6 +522,16 @@ export const EditorWorkspace = forwardRef<
   const addOverlay = (type: OverlayType) => {
     if (!pdfDoc) return;
 
+    // circleslash는 title 필수
+    let title = '';
+    if (type === 'circleslash') {
+      title = window.prompt('항목 이름(title)을 입력하세요')?.trim() || '';
+      if (!title) {
+        alert('title은 필수입니다.');
+        return;
+      }
+    }
+
     pushUndoSnapshot();
 
     const def: Record<
@@ -526,6 +559,7 @@ export const EditorWorkspace = forwardRef<
       {
         uid: `${type}-${Date.now()}-${Math.random()}`,
         id,
+        title: type === 'circleslash' ? title : '',
         type,
         xPct: 0.25,
         yPct: 0.25,
@@ -653,7 +687,7 @@ export const EditorWorkspace = forwardRef<
 
       if (looksLikeConstraint) {
         alert(
-          '이 파일은 "제약 JSON"으로 보입니다.\n상단의 "제약 불러오기" 버튼을 사용해 주세요.'
+          '이 파일은 "Rule JSON"으로 보입니다.\n상단의 "Rule 불러오기" 버튼을 사용해 주세요.'
         );
         return;
       }
@@ -684,12 +718,14 @@ export const EditorWorkspace = forwardRef<
           // ★ 이미 사용된 ID면 새로 생성
           if (usedIds.has(id)) {
             id = nextId(c.type as OverlayType, pageNo);
+            return;
           }
           usedIds.add(id);
 
           restored.push({
             uid: `${c.type}-${Date.now()}-${Math.random()}`,
             id,
+            title: c.type === 'circleslash' ? (c.title ?? '') : '',
             type: c.type as OverlayType,
             xPct: Math.max(0, Math.min(1, xPct)),
             yPct: Math.max(0, Math.min(1, yPct)),
@@ -755,7 +791,6 @@ export const EditorWorkspace = forwardRef<
   };
 
   // ===== 글리프 기반 체크박스 자동 감지 =====
-
   const autoDetectGlyphCheckboxes = async () => {
     if (!pdfDoc) return;
 
@@ -767,17 +802,15 @@ export const EditorWorkspace = forwardRef<
       baseHeight: FIXED_H,
     });
 
-    if (boxes.length === 0) {
-      console.log('[EditorWorkspace] glyph 기반 체크박스 감지 결과 없음');
-      return;
-    }
+    if (boxes.length === 0) return;
 
     pushUndoSnapshot();
 
+    const epsilon = 0.002;
+
     setOverlays(prev => {
       const next = [...prev];
-      const existingIds = new Set(next.map(o => o.id)); // ★ 추가
-      const epsilon = 0.002;
+      const existingIds = new Set(next.map(o => o.id));
 
       for (const b of boxes) {
         const exists = next.some(
@@ -789,44 +822,35 @@ export const EditorWorkspace = forwardRef<
         );
         if (exists) continue;
 
-        const newW = b.wPct;
-        const newH = b.hPct;
-        const cx = b.xPct + b.wPct / 2;
-        const cy = b.yPct + b.hPct / 2;
-
-        let adjX = 0;
-        let adjY = 0;
-
-        if (b.hPct < 0.015) {
-          adjX = -0.003;
-          adjY = -0.0035;
-        }
-
-        let x = cx - newW / 2 + adjX;
-        let y = cy - newH / 2 + adjY;
-
-        const maxX = 1 - newW;
-        const maxY = 1 - newH;
-
-        x = Math.max(0, Math.min(maxX, x));
-        y = Math.max(0, Math.min(maxY, y));
-
-        // ★ ID 중복 방지
         let newId = nextId('checkbox', b.page);
         while (existingIds.has(newId)) {
           newId = nextId('checkbox', b.page);
         }
         existingIds.add(newId);
 
+        const cx = b.xPct + b.wPct / 2;
+        const cy = b.yPct + b.hPct / 2;
+
+        let adjX = 0;
+        let adjY = 0;
+        if (b.hPct < 0.015) {
+          adjX = -0.003;
+          adjY = -0.0035;
+        }
+
+        const x = Math.max(0, Math.min(1 - b.wPct, cx - b.wPct / 2 + adjX));
+        const y = Math.max(0, Math.min(1 - b.hPct, cy - b.hPct / 2 + adjY));
+
         next.push({
           uid: `checkbox-${Date.now()}-${Math.random()}`,
           id: newId,
+          title: newId,
           type: 'checkbox',
           page: b.page,
           xPct: x,
           yPct: y,
-          wPct: newW,
-          hPct: newH,
+          wPct: b.wPct,
+          hPct: b.hPct,
           value: 'n',
         });
       }
@@ -836,35 +860,27 @@ export const EditorWorkspace = forwardRef<
   };
 
   // ===== 숫자 패턴 기반 circleslash 자동 감지 =====
-
   const autoDetectCircleSlashByNumber = async () => {
     if (!pdfDoc) return;
 
     const boxes = await detectTextPatternBoxesInPdf(pdfDoc, {
-      patterns: [
-        /^\d+\.\d+$/, // 숫자.숫자
-        /^\d+\.\d+\.\d+$/, // 숫자.숫자.숫자
-      ],
-      place: 'left', // 패턴 왼쪽에 배치
+      patterns: [/^\d+\.\d+$/, /^\d+\.\d+\.\d+$/],
+      place: 'left',
       inflatePx: 2,
       minTextHeightPx: 6,
       baseWidth: FIXED_W,
       baseHeight: FIXED_H,
     });
 
-    if (boxes.length === 0) {
-      console.log(
-        '[EditorWorkspace] 숫자 패턴 기반 circleslash 감지 결과 없음'
-      );
-      return;
-    }
+    if (boxes.length === 0) return;
 
     pushUndoSnapshot();
+
+    const epsilon = 0.002;
 
     setOverlays(prev => {
       const next = [...prev];
       const existingIds = new Set(next.map(o => o.id));
-      const epsilon = 0.002;
 
       for (const b of boxes) {
         const exists = next.some(
@@ -876,35 +892,25 @@ export const EditorWorkspace = forwardRef<
         );
         if (exists) continue;
 
-        const newW = b.wPct;
-        const newH = b.hPct;
-        const cx = b.xPct + b.wPct / 2;
-        const cy = b.yPct + b.hPct / 2;
-
-        let x = cx - newW / 2;
-        let y = cy - newH / 2;
-
-        const maxX = 1 - newW;
-        const maxY = 1 - newH;
-
-        x = Math.max(0, Math.min(maxX, x));
-        y = Math.max(0, Math.min(maxY, y));
-
         let newId = nextId('circleslash', b.page);
         while (existingIds.has(newId)) {
           newId = nextId('circleslash', b.page);
         }
         existingIds.add(newId);
 
+        const x = Math.max(0, Math.min(1 - b.wPct, b.xPct));
+        const y = Math.max(0, Math.min(1 - b.hPct, b.yPct));
+
         next.push({
           uid: `circleslash-${Date.now()}-${Math.random()}`,
           id: newId,
+          title: b.text,
           type: 'circleslash',
           page: b.page,
           xPct: x,
           yPct: y,
-          wPct: newW,
-          hPct: newH,
+          wPct: b.wPct,
+          hPct: b.hPct,
           value: '',
         });
       }
@@ -1142,6 +1148,7 @@ export const EditorWorkspace = forwardRef<
               ...s,
               uid: `${s.type}-${Date.now()}-${Math.random()}`,
               id: nextId(s.type, currentPage),
+              title: s.title ?? '',
               page: currentPage,
               xPct: nx / PB.w,
               yPct: ny / PB.h,
@@ -1537,6 +1544,15 @@ export const EditorWorkspace = forwardRef<
       selected
         .map(uid => overlays.find(o => o.uid === uid)?.id)
         .filter((id): id is string => !!id),
+    // getAllCircleSlashTitles: () =>
+    //   overlays.filter(o => o.type === 'circleslash').map(o => o.title),
+    getAllCircleSlashItems: () =>
+      overlays
+        .filter(o => o.type === 'circleslash')
+        .map(o => ({
+          id: o.id,
+          title: o.title,
+        })),
   }));
 
   // ===== 렌더링 (return JSX) =====

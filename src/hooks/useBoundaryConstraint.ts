@@ -87,7 +87,7 @@ export function useBoundaryConstraint(
         newY = snapped.y;
       }
 
-      // 경계 제약 적용 (강제)
+      // 경계 Rule 적용 (강제)
       const constrained = constrainToBoundary({
         x: newX,
         y: newY,
@@ -165,7 +165,7 @@ export function useBoundaryConstraint(
       const width = Math.max(minWidth, newWidth);
       const height = Math.max(minHeight, newHeight);
 
-      // 경계 제약 적용
+      // 경계 Rule 적용
       const constrained = constrainSizeToBoundary(
         position.x,
         position.y,
@@ -190,7 +190,7 @@ export function useBoundaryConstraint(
   );
 
   /**
-   * 위치 직접 설정 (경계 제약 적용)
+   * 위치 직접 설정 (경계 Rule 적용)
    */
   const setPositionConstrained = useCallback(
     (newPosition: Partial<ComponentPosition>) => {

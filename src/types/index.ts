@@ -109,7 +109,7 @@ export interface BoundaryConfig {
 }
 
 /**
- * 경계 제약 결과
+ * 경계 Rule 결과
  */
 export interface BoundaryConstraintResult {
   x: number;

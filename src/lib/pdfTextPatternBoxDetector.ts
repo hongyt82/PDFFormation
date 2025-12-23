@@ -9,6 +9,7 @@ export interface DetectedBox {
   yPct: number;
   wPct: number;
   hPct: number;
+  text: string;
 }
 
 export interface TextPatternDetectOptions {
@@ -212,6 +213,7 @@ async function detectTextPatternBoxesOnPage(
       yPct,
       wPct: Math.min(1, finalWPct),
       hPct: Math.min(1, finalHPct),
+      text: cur.str,
     });
   }
 

@@ -114,13 +114,13 @@ export interface PDFWorkspaceProps {
   // 뷰어 모드에서 값이 변경됐을 때 상위로 올려주기 위한 콜백
   onOverlaysChange?: (page: number, items: OverlayItem[]) => void;
 
-  // 에디터 모드에서 오버레이를 우클릭했을 때 제약 편집 패널을 열기 위한 콜백
+  // 에디터 모드에서 오버레이를 우클릭했을 때 Rule 편집 패널을 열기 위한 콜백
   onOpenConstraintEditor?: (payload: {
     page: number;
     overlays: OverlayItem[];
   }) => void;
 
-  // 제약 JSON (뷰어에서 내려줌)
+  // Rule JSON (뷰어에서 내려줌)
   constraints?: ConstraintDoc | null;
 }
 
@@ -195,7 +195,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     // 뷰어 모드에서 상위에서 내려준 overlays(페이지별)를 참조
     const overlaysByPage = props.overlays;
 
-    // 제약 JSON 문서 (뷰어/에디터 공통으로 사용)
+    // Rule JSON 문서 (뷰어/에디터 공통으로 사용)
     const constraintDoc = constraints;
 
     // -------------------------------------------------------------------------
@@ -224,7 +224,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
     };
 
     // -------------------------------------------------------------------------
-    // 제약 적용 유틸 (뷰어 모드에서 값이 바뀔 때마다 호출)
+    // Rule 적용 유틸 (뷰어 모드에서 값이 바뀔 때마다 호출)
     //
     // 흐름:
     // 1) constraintDoc 에서 (page, id) 기준 rule 조회
@@ -1116,7 +1116,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
           return;
         }
 
-        // 제약 JSON처럼 보이는 경우 방지
+        // Rule JSON처럼 보이는 경우 방지
         const firstPage = obj.pages[0];
         const firstComp = firstPage?.components?.[0];
 
@@ -1128,7 +1128,7 @@ export const PDFWorkspace = forwardRef<PDFWorkspaceHandle, PDFWorkspaceProps>(
 
         if (looksLikeConstraint) {
           alert(
-            '이 파일은 "제약 JSON"으로 보입니다.\n상단의 "제약 불러오기" 버튼을 사용해 주세요.'
+            '이 파일은 "Rule JSON"으로 보입니다.\n상단의 "Rule 불러오기" 버튼을 사용해 주세요.'
           );
           return;
         }

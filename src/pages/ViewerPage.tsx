@@ -101,24 +101,24 @@ export function ViewerPage() {
         // ① 템플릿 JSON처럼 보이는 경우 차단
         if (obj?.pages?.[0]?.components?.[0]?.type) {
           alert(
-            '이 JSON은 "템플릿 JSON"으로 보입니다.\n제약 JSON만 불러올 수 있습니다.'
+            '이 JSON은 "템플릿 JSON"으로 보입니다.\nRule JSON만 불러올 수 있습니다.'
           );
           return;
         }
 
         // ② 기본 구조 검사
         if (!obj || !Array.isArray(obj.pages)) {
-          alert('올바른 제약 JSON 형식이 아닙니다.\n(pages 배열이 없습니다)');
+          alert('올바른 Rule JSON 형식이 아닙니다.\n(pages 배열이 없습니다)');
           return;
         }
 
         if (!obj.docId) obj.docId = 'UNKNOWN';
 
         setConstraintDoc(obj);
-        alert('제약 JSON이 성공적으로 로드되었습니다.');
+        alert('Rule JSON이 성공적으로 로드되었습니다.');
       } catch (err) {
         console.error(err);
-        alert('제약 JSON 파싱 실패');
+        alert('Rule JSON 파싱 실패');
       }
     };
 
@@ -573,7 +573,11 @@ export function ViewerPage() {
       }
 
       const bytes = await pdfDocLib.save();
-      saveAs(new Blob([bytes], { type: 'application/pdf' }), `${fileName}.pdf`);
+      const safeBytes = new Uint8Array(bytes); // ArrayBuffer 기반으로 복사
+      saveAs(
+        new Blob([safeBytes], { type: 'application/pdf' }),
+        `${fileName}.pdf`
+      );
 
       const jsonBlob = new Blob([JSON.stringify(data, null, 2)], {
         type: 'application/json',

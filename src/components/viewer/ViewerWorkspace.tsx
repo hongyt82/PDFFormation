@@ -19,8 +19,8 @@ import {
   findComponentRule,
   highlightOverlayStatus,
   getCheckboxGroupIds,
-  getCircleSlashGroupIds,
 } from '../../lib/constraints/constraintsLogic';
+
 import { BASE_PAGE_WIDTH, BASE_PAGE_HEIGHT } from '../../constants/pageSize';
 
 type PageBox = { w: number; h: number };
@@ -52,6 +52,7 @@ export interface ViewerWorkspaceHandle {
   goNextPage: () => void;
   goToPage: (page: number) => void;
   getPageInfo: () => { currentPage: number; totalPages: number };
+  getAllCircleSlashItems: () => { id: string; title: string }[];
 }
 
 // -----------------------------------------------------------------------------
@@ -115,6 +116,44 @@ export const ViewerWorkspace = forwardRef<
   // 현재 페이지용 overlay state
   const [overlays, setOverlays] = useState<OverlayItem[]>([]);
   const pendingSyncRef = useRef<OverlayItem[] | null>(null);
+
+  // treelist id → overlay id[] 매핑
+  const treelistToOverlayIdsRef = useRef<Map<string, string[]>>(new Map());
+  const childrenMapRef = useRef<Map<string, string[]>>(new Map());
+
+  /**
+   * ✅ (핵심) treelistId(rule.id) -> overlayId(o.id) 매핑 구축
+   * - circleslash만이 아니라, 하위가 textbox/checkbox여도 같이 전파될 수 있게 전체 overlay를 매핑
+   * - 여기서 rule.id가 안 나오면 findComponentRule()가 o.id 기준으로 rule을 못 찾는 상태
+   */
+  useEffect(() => {
+    treelistToOverlayIdsRef.current.clear();
+
+    if (!constraintDoc || !overlaysByPage) return;
+
+    Object.values(overlaysByPage).forEach(list => {
+      list.forEach(o => {
+        const treelistId = String(o.id);
+        const arr = treelistToOverlayIdsRef.current.get(treelistId) ?? [];
+        arr.push(String(o.id));
+        treelistToOverlayIdsRef.current.set(treelistId, arr);
+      });
+    });
+
+    console.log(
+      '[map] treelist → overlay',
+      Array.from(treelistToOverlayIdsRef.current.entries())
+    );
+  }, [constraintDoc, overlaysByPage]);
+
+  const collectDescendants = (id: string, set: Set<string>) => {
+    const children = childrenMapRef.current.get(id) ?? [];
+    children.forEach(cid => {
+      if (set.has(cid)) return;
+      set.add(cid);
+      collectDescendants(cid, set);
+    });
+  };
 
   // ---------------------------------------------------------------------------
   // worker 설정
@@ -363,7 +402,46 @@ export const ViewerWorkspace = forwardRef<
   };
 
   // ---------------------------------------------------------------------------
-  // 제약 엔진 연동
+  // treelist → parent / children map (Viewer 초기화)
+  // ---------------------------------------------------------------------------
+  const parentMapRef = useRef<Map<string, string>>(new Map());
+
+  useEffect(() => {
+    childrenMapRef.current.clear();
+    parentMapRef.current.clear();
+
+    if (!constraintDoc?.treelist) {
+      console.warn('[ViewerWorkspace] treelist not found');
+      return;
+    }
+
+    const walk = (node: any) => {
+      const pid = String(node.id);
+
+      if (Array.isArray(node.children)) {
+        node.children.forEach((child: any) => {
+          const cid = String(child.id);
+
+          // parentMap
+          parentMapRef.current.set(cid, pid);
+
+          // childrenMap
+          const arr = childrenMapRef.current.get(pid) ?? [];
+          arr.push(cid);
+          childrenMapRef.current.set(pid, arr);
+
+          walk(child);
+        });
+      }
+    };
+
+    constraintDoc.treelist.forEach(walk);
+
+    console.log('[treelist ids]', Array.from(childrenMapRef.current.keys()));
+  }, [constraintDoc]);
+
+  // ---------------------------------------------------------------------------
+  // Rule 엔진 연동
   // ---------------------------------------------------------------------------
   const applyConstraintsForOverlay = (uid: string, rawValue: string) => {
     if (!constraintDoc) return;
@@ -460,103 +538,69 @@ export const ViewerWorkspace = forwardRef<
     let nextValue = '';
 
     updateOverlaysReadonly(prev => {
-      // 1) 먼저 현재 페이지 overlay 배열에서 값만 순환
+      // 1) 클릭된 circleslash 값 순환
       const updated = prev.map(o => {
         if (o.uid !== uid) return o;
         const order = ['', '◯', '⌀', 'N/A'];
         const idx = order.indexOf(o.value || '');
-        nextValue = order[(idx + 1 + order.length) % order.length];
+        nextValue = order[(idx + 1) % order.length];
         return { ...o, value: nextValue };
       });
 
-      // 2) circleslash 그룹 전체 N/A 전파
-      if (constraintDoc) {
-        const target = prev.find(o => o.uid === uid);
-        if (!target) return updated;
+      // 2) N/A가 아니면 종료
+      if (!constraintDoc || nextValue !== 'N/A') return updated;
 
-        const rule = findComponentRule(constraintDoc, target.page, target.id);
-        if (!rule) return updated;
+      // 3) 대상 overlay
+      const target = prev.find(o => o.uid === uid);
+      if (!target) return updated;
 
-        // ★ 대표값이 아닌 경우 전파 금지
-        if (
-          rule.groupType !== 'circleslash' ||
-          String(rule.id) !== String(target.id) ||
-          nextValue !== 'N/A'
-        ) {
-          return updated;
-        }
+      // 4) overlay -> treelist id (rule.id)
+      const rootTreelistId = String(target.id);
 
-        const groupIds = getCircleSlashGroupIds(
-          constraintDoc,
-          target.id,
-          nextValue
-        );
+      // 5) treelist descendant 수집
+      const affectedTreelistIds = new Set<string>();
+      collectDescendants(rootTreelistId, affectedTreelistIds);
+      affectedTreelistIds.add(rootTreelistId);
 
-        if (groupIds.length === 0) return updated;
+      // 6) treelist -> overlay ids
+      const affectedOverlayIds = new Set<string>();
+      affectedTreelistIds.forEach(tid => {
+        const oids = treelistToOverlayIdsRef.current.get(tid) ?? [];
+        oids.forEach(oid => affectedOverlayIds.add(String(oid)));
+      });
 
-        // 현재 페이지
-        const patchedCurrent = updated.map(o =>
-          groupIds.includes(String(o.id)) ? { ...o, value: 'N/A' } : o
-        );
+      // 7) 현재 페이지 반영
+      const patchedCurrent = updated.map(o =>
+        affectedOverlayIds.has(String(o.id)) ? { ...o, value: 'N/A' } : o
+      );
 
-        // 다른 페이지
-        if (overlaysByPage && onOverlaysChange) {
-          Object.entries(overlaysByPage).forEach(([pageStr, list]) => {
-            const pageNum = Number(pageStr);
-            if (!Array.isArray(list)) return;
+      // 8) 다른 페이지 반영
+      if (overlaysByPage && onOverlaysChange) {
+        Object.entries(overlaysByPage).forEach(([pageStr, list]) => {
+          const pageNum = Number(pageStr);
+          if (!Array.isArray(list)) return;
 
-            const patchedPage = list.map(o =>
-              groupIds.includes(String(o.id)) ? { ...o, value: 'N/A' } : o
-            );
+          const patched = list.map(o =>
+            affectedOverlayIds.has(String(o.id)) ? { ...o, value: 'N/A' } : o
+          );
 
-            const changed = list.some(
-              (o, idx) => o.value !== patchedPage[idx].value
-            );
-            if (changed) {
-              onOverlaysChange(pageNum, patchedPage);
-            }
-          });
-        }
-
-        return patchedCurrent;
+          const changed = list.some((o, i) => o.value !== patched[i].value);
+          if (changed) onOverlaysChange(pageNum, patched);
+        });
       }
 
-      return updated;
+      console.log('clicked overlay id', target.id);
+      console.log('treelist children', childrenMapRef.current.get(target.id));
+      console.log(
+        'mapped overlays',
+        treelistToOverlayIdsRef.current.get(target.id)
+      );
+
+      return patchedCurrent;
     });
 
     if (nextValue !== '') {
       applyConstraintsForOverlay(uid, nextValue);
-    }
-
-    // 3) circleslash 그룹 전파 로직
-    if (!constraintDoc) return;
-
-    // 현재 overlay 찾기
-    const me = overlays.find(o => o.uid === uid);
-    if (!me) return;
-
-    // 해당 컴포넌트의 rule 조회
-    const rule = findComponentRule(constraintDoc, me.page, me.id);
-    if (!rule) return;
-
-    // groupType 조건 확인
-    if ((rule as any).groupType !== 'circleslash') return;
-
-    const group = (rule as any).groupby || [];
-    if (!Array.isArray(group) || group.length === 0) return;
-
-    // nextValue가 'N/A'일 때만 그룹 전체를 'N/A'로 통일
-    if (nextValue === 'N/A') {
-      const groupIds = group.map((g: any) => String(g.id));
-
-      updateOverlaysReadonly(prev =>
-        prev.map(o => {
-          if (groupIds.includes(o.id)) {
-            return { ...o, value: 'N/A' };
-          }
-          return o;
-        })
-      );
     }
   };
 
@@ -596,7 +640,7 @@ export const ViewerWorkspace = forwardRef<
   };
 
   // ---------------------------------------------------------------------------
-  // Overlay → px
+  // Overlay → px (원본 유지)
   // ---------------------------------------------------------------------------
   const toPx = (ov: OverlayItem) => {
     const { w: PW, h: PH } = getPageSize(ov.page);
@@ -636,6 +680,14 @@ export const ViewerWorkspace = forwardRef<
     goNextPage,
     goToPage,
     getPageInfo,
+
+    getAllCircleSlashItems: () =>
+      overlays
+        .filter(o => o.type === 'circleslash')
+        .map(o => ({
+          id: o.id,
+          title: '',
+        })),
   }));
 
   // ---------------------------------------------------------------------------
