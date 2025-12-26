@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>PDF Editor Popup Test</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 40px;
+      font-family: sans-serif;
+      background: #f1f5f9;
+    }
+
+    h1 {
+      margin-bottom: 20px;
+    }
+
+    button {
+      padding: 10px 16px;
+      font-size: 14px;
+      margin-right: 12px;
+      cursor: pointer;
+    }
+
+    /* ===== 모달 스타일 ===== */
+    .overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.6);
+      z-index: 1000;
+    }
+
+    .modal {
+      position: absolute;
+      inset: 5%;
+      background: #fff;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .modal-header {
+      height: 44px;
+      background: #1e293b;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      font-size: 14px;
+    }
+
+    .modal-header button {
+      background: none;
+      border: none;
+      color: #fff;
+      font-size: 16px;
+      cursor: pointer;
+    }
+
+    iframe {
+      flex: 1;
+      border: none;
+    }
+  </style>
+</head>
+<body>
+
+<h1>PDF Editor 호출 테스트</h1>
+
+<p>
+  같은 문서를 두 가지 방식으로 연다.
+</p>
+
+<button onclick="openModal()">모달 (iframe)</button>
+<button onclick="openPopup()">팝업 (window.open)</button>
+
+<!-- ===== 모달 영역 ===== -->
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <div class="modal-header">
+      <span>PDF Editor (iframe)</span>
+      <button onclick="closeModal()">✕</button>
+    </div>
+    <iframe
+      id="editorFrame"
+      src=""
+    ></iframe>
+  </div>
+</div>
+
+<script>
+  const EDITOR_URL =
+    'http://localhost:4006/e-link-v2/editor?docId=test-001';
+
+  // ===== 모달 (iframe) =====
+  function openModal() {
+    document.getElementById('editorFrame').src = EDITOR_URL;
+    document.getElementById('overlay').style.display = 'block';
+  }
+
+  function closeModal() {
+    document.getElementById('editorFrame').src = '';
+    document.getElementById('overlay').style.display = 'none';
+  }
+
+  // ===== 팝업 (window.open) =====
+  function openPopup() {
+    window.open(
+      EDITOR_URL,
+      'pdfEditor',
+      'width=1920,height=1080'
+    );
+  }
+
+  // ===== 에디터 → 부모 메시지 수신 (공통) =====
+  window.addEventListener('message', e => {
+    if (!e.data) return;
+
+    if (e.data.type === 'SAVE_DONE') {
+      alert(`저장 완료 (docId=${e.data.docId})`);
+      closeModal();
+    }
+  });
+</script>
+
+</body>
+</html>

@@ -70,6 +70,7 @@ export interface EditorWorkspaceProps {
     currentPage: number;
     totalPages: number;
   }) => void;
+  docId?: string;
   isOverlayVisible?: boolean;
   scale?: number;
 
@@ -88,6 +89,7 @@ export interface EditorWorkspaceProps {
     | null;
   selectedTool?: OverlayType | undefined;
   constraints?: any;
+  onPdfLoadedChange?: (loaded: boolean) => void;
 }
 
 export interface EditorWorkspaceHandle {
@@ -150,6 +152,7 @@ export const EditorWorkspace = forwardRef<
 >((props, ref) => {
   const {
     onPageInfoChange,
+    docId,
     isOverlayVisible = true,
     scale = 1,
     onOpenConstraintEditor,
@@ -233,6 +236,23 @@ export const EditorWorkspace = forwardRef<
   useEffect(() => {
     (pdfjsLib as any).GlobalWorkerOptions.workerSrc = workerSrc;
   }, []);
+
+  useEffect(() => {
+    props.onPdfLoadedChange?.(!!pdfDoc);
+  }, [pdfDoc]);
+
+  // useEffect(() => {
+  //   if (!docId) return;
+  //   console.warn('[EditorWorkspace] auto load by docId:', docId);
+  //   // API 규칙 (임시)
+  //   const pdfUrl = `/api/docs/${docId}/pdf`;
+  //   loadPdfFromUrl(pdfUrl);
+  // }, [docId]);
+
+  useEffect(() => {
+    if (!docId) return;
+    loadPdfFromUrl(`/pdfs/${docId}.pdf`);
+  }, [docId]);
 
   // 공통 유틸 (PDF/오버레이에서 함께 사용)
 
@@ -327,6 +347,25 @@ export const EditorWorkspace = forwardRef<
   };
 
   // ===== PDF 상태 & 렌더링 - 파일 로드 / 렌더링 =====
+
+  const loadPdfFromUrl = async (url: string) => {
+    const res = await fetch(url);
+    if (!res.ok) {
+      alert('PDF 파일을 불러오지 못했습니다.');
+      return;
+    }
+
+    const blob = await res.blob();
+    const file = new File([blob], 'remote.pdf', {
+      type: 'application/pdf',
+    });
+
+    setFile(file);
+    // setHasPdfLoaded(true);
+    setOverlays([]);
+    setSelected([]);
+    clearHistory();
+  };
 
   // PDF 로드 (File 기준)
   useEffect(() => {
@@ -1793,7 +1832,7 @@ export const EditorWorkspace = forwardRef<
             {currentPage} / {getTotalPagesInternal() || '?'}
           </div>
         </div>
-      ) : (
+      ) : docId ? null : (
         <div className="mt-40 text-sm text-slate-400">
           상단의 <b>PDF 불러오기</b> 버튼으로 파일을 선택해 주세요.
         </div>

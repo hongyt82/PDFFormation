@@ -19,6 +19,7 @@ import { saveAs } from 'file-saver';
 import { ConstraintEditorPanel } from '../components/editor/ConstraintEditorPanel';
 import { ConstraintRuleListPanel } from '../components/editor/ConstraintRuleListPanel';
 import { TreeListEditorPanel } from '../components/editor/TreeListEditorPanel';
+import { useSearchParams } from 'react-router-dom';
 
 // V1 과 동일한 A4 비율 기준
 const DESIGN_RATIO = PDF_BOUNDARY.height / PDF_BOUNDARY.width; // 736/520
@@ -96,6 +97,10 @@ export function EditorPage() {
   const [treeEditorMode, setTreeEditorMode] = useState<'create' | 'edit'>(
     'create'
   );
+
+  const [searchParams] = useSearchParams();
+  const docId = searchParams.get('docId') ?? undefined;
+  const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
 
   // ===== 스케일 계산 (V1 방식 + 줌 반영) =====
   const recalcScale = useCallback(() => {
@@ -386,10 +391,17 @@ export function EditorPage() {
               setIsOverlayVisible(true);
             }
           }}
-          onImportPdf={file => {
-            console.log('📄 [EditorPage] importPdf from header', file.name);
-            wsRef.current?.loadPdfFile(file);
-          }}
+          onImportPdf={
+            docId
+              ? undefined
+              : file => {
+                  console.log(
+                    '📄 [EditorPage] importPdf from header',
+                    file.name
+                  );
+                  wsRef.current?.loadPdfFile(file);
+                }
+          }
           // 정렬/간격/크기/초기화
           onAlignLeft={handleAlignLeft}
           onAlignHCenter={handleAlignHCenter}
@@ -428,6 +440,7 @@ export function EditorPage() {
             setTreeEditorMode('edit');
             setIsTreeEditorOpen(true);
           }}
+          hasPdfLoaded={hasPdfLoaded}
         />
       </div>
 
@@ -465,10 +478,8 @@ export function EditorPage() {
             >
               <EditorWorkspace
                 ref={wsRef}
-                // readonly={false}
+                docId={docId}
                 isOverlayVisible={isOverlayVisible}
-                // selectedCategory={selectedCategory ?? null}
-                // selectedTool={selectedTool ?? undefined}
                 onPageInfoChange={handlePageInfoChange}
                 scale={pageScale}
                 constraints={constraintDoc} // constraintDoc 그대로 내려보냄
@@ -494,6 +505,7 @@ export function EditorPage() {
 
                   setConstraintEditorText(formatConstraintJson(rule));
                 }}
+                onPdfLoadedChange={setHasPdfLoaded}
               />
             </div>
           </div>

@@ -76,6 +76,7 @@ interface EditorHeaderProps {
 
   onCreateTreeList?: () => void;
   onEditTreeList?: () => void;
+  hasPdfLoaded?: boolean;
 }
 
 export function EditorHeader({
@@ -111,9 +112,10 @@ export function EditorHeader({
   onLoadConstraintJson,
   onCreateTreeList,
   onEditTreeList,
+  hasPdfLoaded = false,
 }: EditorHeaderProps) {
   // PDF 한 번이라도 불러와야 JSON 관련 버튼/기능 활성화
-  const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
+  // const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
   const [docKey, setDocKey] = useState<string>('DOC-0001');
 
   // 정렬/간격/크기 패널 접기/펼치기
@@ -130,7 +132,7 @@ export function EditorHeader({
       const f = input.files?.[0];
       if (!f) return;
       onImportPdf?.(f); // PDFWorkspace 로 전달
-      setHasPdfLoaded(true);
+      // setHasPdfLoaded(true);
       console.log('📄 [EditorHeader] PDF 불러오기:', {
         file: f.name,
         size: f.size,
@@ -279,15 +281,17 @@ export function EditorHeader({
       <div className="flex items-center justify-between gap-3">
         {/* 파일 관련 그룹 */}
         <div className="flex items-center space-x-2 bg-white/5 rounded-xl px-2 py-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="px-3 py-1 text-xs rounded-lg bg-sky-500/70 hover:bg-sky-400 text-white"
-            onClick={pickPdfFile}
-            title="PDF 파일 불러오기"
-          >
-            PDF 불러오기
-          </Button>
+          {onImportPdf && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="px-3 py-1 text-xs rounded-lg bg-sky-500/70 hover:bg-sky-400 text-white"
+              onClick={pickPdfFile}
+              title="PDF 파일 불러오기"
+            >
+              PDF 불러오기
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
