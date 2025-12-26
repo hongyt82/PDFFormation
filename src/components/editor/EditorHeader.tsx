@@ -390,14 +390,16 @@ export function EditorHeader({
           </Button>
 
           <button
-            className="px-2 py-1 text-xs rounded bg-indigo-700 text-white"
+            className="px-3 py-1 text-xs rounded-lg bg-indigo-700 text-white  disabled:opacity-40"
+            disabled={!hasPdfLoaded || totalPages === 0}
             onClick={onCreateTreeList}
           >
             ⌀ 트리 생성
           </button>
 
           <button
-            className="px-2 py-1 text-xs rounded bg-slate-700 text-white"
+            className="px-3 py-1 text-xs rounded-lg bg-slate-700 text-white disabled:opacity-40"
+            disabled={!hasPdfLoaded || totalPages === 0}
             onClick={onEditTreeList}
           >
             ⌀ 트리 수정
