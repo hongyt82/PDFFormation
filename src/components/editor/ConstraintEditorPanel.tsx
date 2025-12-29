@@ -22,15 +22,15 @@ interface ConstraintEditorPanelProps {
 }
 
 export const ConstraintEditorPanel: React.FC<ConstraintEditorPanelProps> = ({
-  selection,
-  text,
-  onChangeText,
-  onClose,
-  onRevert,
-  onSave,
-  onAppendSelectedIds,
-  onDelete,
-}) => {
+                                                                              selection,
+                                                                              text,
+                                                                              onChangeText,
+                                                                              onClose,
+                                                                              onRevert,
+                                                                              onSave,
+                                                                              onAppendSelectedIds,
+                                                                              onDelete,
+                                                                            }) => {
   const { page, primaryId, ids, mode = 'rule' } = selection;
 
   // 🔹 초기 크기 / 위치
@@ -134,7 +134,7 @@ export const ConstraintEditorPanel: React.FC<ConstraintEditorPanelProps> = ({
               </div>
             )}
 
-            {mode === 'rule' && selection.primaryId && (
+            {/*{mode === 'rule' && selection.primaryId && (
               <div className="flex items-start gap-1 mt-1 text-[10px]">
                 <span className="text-slate-400 min-w-[62px]">groupType</span>
                 <span className="px-2 py-[2px] rounded bg-slate-800 text-[10px] font-mono">
@@ -147,7 +147,7 @@ export const ConstraintEditorPanel: React.FC<ConstraintEditorPanelProps> = ({
                   })()}
                 </span>
               </div>
-            )}
+            )}*/}
 
             <div className="flex items-start gap-1">
               <span className="text-slate-300 min-w-[62px] mt-[2px]">
@@ -186,7 +186,7 @@ export const ConstraintEditorPanel: React.FC<ConstraintEditorPanelProps> = ({
           {/* JSON 편집 textarea */}
           <div className="flex-1 flex flex-col gap-1 overflow-hidden">
             <span className="text-[11px] text-slate-300">JSON 편집</span>
-            {(() => {
+            {/*{(() => {
               try {
                 const obj = JSON.parse(text);
                 if (obj.groupType === 'circleslash') {
@@ -199,12 +199,12 @@ export const ConstraintEditorPanel: React.FC<ConstraintEditorPanelProps> = ({
                 }
               } catch {}
               return null;
-            })()}
+            })()}*/}
             <textarea
               className="flex-1 w-full text-xs font-mono bg-slate-950/60 text-slate-50 border border-slate-700 rounded-md p-2 resize-none leading-[1.4] overflow-auto"
               value={text}
               onChange={e => onChangeText(e.target.value)}
-              // 🔹 여기 중요: 키 이벤트 상위로 안 올라가게 막기 (에디터 단축키랑 충돌 방지)
+              // 여기 중요: 키 이벤트 상위로 안 올라가게 막기 (에디터 단축키랑 충돌 방지)
               onKeyDown={e => {
                 e.stopPropagation();
               }}
