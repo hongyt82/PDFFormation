@@ -24,11 +24,11 @@ interface UiNode {
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
 export const TreeListEditorPanel: React.FC<Props> = ({
-                                                       circleSlashItems,
-                                                       initialTree,
-                                                       onSave,
-                                                       onClose,
-                                                     }) => {
+  circleSlashItems,
+  initialTree,
+  onSave,
+  onClose,
+}) => {
   /**
    * ---------------------------------
    * 1. 초기 트리 구성
@@ -37,12 +37,19 @@ export const TreeListEditorPanel: React.FC<Props> = ({
   const initialUiTree: UiNode[] = useMemo(() => {
     const used = new Set<string>();
 
+    // circleslash id → title 매핑 (rule 기반 or fallback)
+    const titleMap = new Map<string, string>();
+    circleSlashItems.forEach((item, idx) => {
+      titleMap.set(item.id, item.title || `${idx + 1}.0`);
+    });
+
     const fromTree = (nodes: TreeListItem[] = []): UiNode[] =>
       nodes.map(n => {
         used.add(n.id);
         return {
           id: n.id,
-          title: n.title ?? n.id,
+          // treelist에 title 없으면 circleslash title 사용
+          title: n.title ?? titleMap.get(n.id) ?? n.id,
           children: fromTree(n.children ?? []),
         };
       });
@@ -54,7 +61,8 @@ export const TreeListEditorPanel: React.FC<Props> = ({
       if (!used.has(item.id)) {
         tree.push({
           id: item.id,
-          title: item.title,
+          // create 모드에서도 3.1.1 같은 값 보장
+          title: titleMap.get(item.id) ?? item.id,
           children: [],
         });
       }
@@ -132,9 +140,9 @@ export const TreeListEditorPanel: React.FC<Props> = ({
       n.id === parentId
         ? { ...n, children: [...n.children, ...childrenToInsert] }
         : {
-          ...n,
-          children: insertAsChild(n.children, parentId, childrenToInsert),
-        }
+            ...n,
+            children: insertAsChild(n.children, parentId, childrenToInsert),
+          }
     );
 
   /**

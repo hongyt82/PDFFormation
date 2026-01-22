@@ -1,5 +1,11 @@
 // src/pages/ViewerPage.tsx
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useEffect,
+} from 'react';
 import { BaseLayout } from '../components/layout/BaseLayout';
 import { ViewerHeader } from '../components/viewer/ViewerHeader';
 import { ViewerFooter } from '../components/viewer/ViewerFooter';
@@ -16,6 +22,7 @@ import { saveAs } from 'file-saver';
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import NotoUrl from '/fonts/NotoSansKR-Regular.ttf?url';
+import { getHttpClient } from '../lib/http';
 
 const BASE_W = BASE_PAGE_WIDTH;
 const BASE_H = Math.round((PDF_BOUNDARY.height / PDF_BOUNDARY.width) * BASE_W);
@@ -90,7 +97,185 @@ export function ViewerPage() {
     null
   );
 
+  // ===============================
+  // ViewerPage – DB 로딩 + Rule 공용 처리
+  // ===============================
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const pdfId = params.get('pdfId');
+    if (!pdfId) return;
+
+    const httpClient = getHttpClient();
+
+    (async () => {
+      // 1. 템플릿 버전 목록 조회
+      const versionsRes = await httpClient.get(
+        `/pdf/${pdfId}/template/versions`
+      );
+
+      const versions = versionsRes.data?.data?.versions ?? [];
+      if (!versions.length) {
+        console.error('[Viewer][DB] versions empty');
+        return;
+      }
+
+      // active 판별
+      const active = versions.find((v: any) => {
+        const flag = v.isActive ?? v.active ?? v.is_active;
+        return (
+          flag === true ||
+          flag === 'Y' ||
+          flag === 'y' ||
+          flag === 1 ||
+          flag === '1' ||
+          flag === 'true'
+        );
+      });
+
+      const picked = active ?? versions[versions.length - 1];
+      if (!picked?.version) {
+        console.error('[Viewer][DB] picked.version missing');
+        return;
+      }
+
+      console.log('[Viewer][DB] picked version =', picked.version);
+
+      // 2. 템플릿 상세 조회
+      const detailRes = await httpClient.get(
+        `/pdf/${pdfId}/template/version/${picked.version}`
+      );
+
+      const d = detailRes.data?.data ?? detailRes.data;
+
+      // 3. template 가공
+      const templateJson = d?.template
+        ? {
+          ...(d.template.doc || {}),
+          pages: d.template.pages || [],
+        }
+        : null;
+
+      const ruleJson = d?.rule ?? null;
+
+      console.log('[DB][ViewerPage] ruleJson =', ruleJson);
+      console.log('[DB][ViewerPage] treelist =', ruleJson?.treelist);
+
+      // 4. PDF 다운로드
+      try {
+        const downloadRes = await httpClient.get(`/pdf/${pdfId}/download`, {
+          responseType: 'blob',
+        });
+
+        const blob: Blob = downloadRes.data;
+        const file = new File([blob], `pdf-${pdfId}.pdf`, {
+          type: 'application/pdf',
+        });
+
+        const objectUrl = URL.createObjectURL(blob);
+
+        setPdfFile(file);
+        setCurrentFile(file.name);
+        setFileSize(`${(file.size / 1024 / 1024).toFixed(2)} MB`);
+        setFileUrl(objectUrl);
+
+        console.log('[Viewer][PDF] blob loaded:', blob.size);
+      } catch (e) {
+        console.error('[Viewer][PDF] download failed', e);
+        return;
+      }
+
+      // 5. template 반영
+      if (templateJson) {
+        const json = templateJson as TemplateDoc;
+        setTemplateDoc(json);
+        setVPages(json.pages || []);
+
+        const map: Record<number, OverlayItem[]> = {};
+        (json.pages || []).forEach(pg => {
+          const W = pg.width || BASE_W;
+          const H = pg.height || BASE_H;
+
+          (pg.components || []).forEach((c, i) => {
+            if (!SUPPORTED_TYPES.includes(c.type as any)) return;
+
+            const xPct = typeof c.xPct === 'number' ? c.xPct : (c.x ?? 0) / W;
+            const yPct = typeof c.yPct === 'number' ? c.yPct : (c.y ?? 0) / H;
+            const wPct =
+              typeof c.wPct === 'number' ? c.wPct : (c.width ?? 0) / W;
+            const hPct =
+              typeof c.hPct === 'number' ? c.hPct : (c.height ?? 0) / H;
+
+            (map[pg.page] ||= []).push({
+              uid: `${c.type}-${Date.now()}-${Math.random()}`,
+              id: String(c.id ?? `${pg.page}-${i}`),
+              type: c.type as any,
+              page: pg.page,
+              xPct,
+              yPct,
+              wPct,
+              hPct,
+              value: c.value || '',
+            });
+          });
+        });
+
+        setOverlaysByPage(map);
+      }
+
+      // 6. rule 반영 (파일/DB 공용)
+      if (ruleJson) {
+        applyRuleJsonObject(ruleJson);
+      }
+    })().catch(err => {
+      console.error('[Viewer][DB] load failed', err);
+    });
+  }, []);
+
+  // ===============================
+  // Rule 적용 (파일 / DB 공용)
+  // ===============================
+
+  const applyRuleJsonObject = (obj: any) => {
+    // 템플릿 JSON 차단
+    if (obj?.pages?.[0]?.components?.[0]?.type) {
+      console.error('[Rule] template json detected');
+      return;
+    }
+
+    if (!obj || !Array.isArray(obj.pages)) {
+      console.error('[Rule] invalid rule json');
+      return;
+    }
+
+    if (!obj.docId) obj.docId = 'UNKNOWN';
+
+    console.log('[Rule] apply', {
+      pages: obj.pages.length,
+      treelist: obj.treelist?.length,
+    });
+
+    setConstraintDoc(obj);
+  };
+
+  // ===============================
+  // Rule JSON 파일 불러오기
+  // ===============================
+
   const handlePickConstraintJson = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const obj = JSON.parse(String(reader.result || ''));
+        applyRuleJsonObject(obj);
+      } catch (e) {
+        console.error('[Rule] parse failed', e);
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+  };
+
+  /*const handlePickConstraintJson = (file: File) => {
     const reader = new FileReader();
 
     reader.onload = () => {
@@ -123,7 +308,7 @@ export function ViewerPage() {
     };
 
     reader.readAsText(file, 'utf-8');
-  };
+  };*/
 
   useLayoutEffect(() => {
     recalcScale();

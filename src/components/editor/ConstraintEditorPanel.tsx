@@ -22,15 +22,15 @@ interface ConstraintEditorPanelProps {
 }
 
 export const ConstraintEditorPanel: React.FC<ConstraintEditorPanelProps> = ({
-                                                                              selection,
-                                                                              text,
-                                                                              onChangeText,
-                                                                              onClose,
-                                                                              onRevert,
-                                                                              onSave,
-                                                                              onAppendSelectedIds,
-                                                                              onDelete,
-                                                                            }) => {
+  selection,
+  text,
+  onChangeText,
+  onClose,
+  onRevert,
+  onSave,
+  onAppendSelectedIds,
+  onDelete,
+}) => {
   const { page, primaryId, ids, mode = 'rule' } = selection;
 
   // 🔹 초기 크기 / 위치
