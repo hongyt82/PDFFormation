@@ -22,7 +22,8 @@ import { saveAs } from 'file-saver';
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import NotoUrl from '/fonts/NotoSansKR-Regular.ttf?url';
-import { getHttpClient } from '../lib/http';
+// import { getHttpClient } from '../lib/http';
+import axios from 'axios';
 
 const BASE_W = BASE_PAGE_WIDTH;
 const BASE_H = Math.round((PDF_BOUNDARY.height / PDF_BOUNDARY.width) * BASE_W);
@@ -51,6 +52,10 @@ export function ViewerPage() {
 
   // 실제 업로드된 PDF 파일 (PDF 저장할 때 필요)
   const [pdfFile, setPdfFile] = useState<File | null>(null);
+
+  const params = new URLSearchParams(window.location.search);
+  const isDbMode = !!params.get('TST_UNQ_KY_VAL');
+  const hasPdf = !!pdfFile;
 
   // 줌 / 스케일
   const [zoomLevel, setZoomLevel] = useState(100);
@@ -103,90 +108,47 @@ export function ViewerPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const pdfId = params.get('pdfId');
-    if (!pdfId) return;
+    const TST_UNQ_KY_VAL = params.get('TST_UNQ_KY_VAL');
+    if (!TST_UNQ_KY_VAL) return;
 
-    const httpClient = getHttpClient();
+    const isProd = import.meta.env.PROD;
 
-    (async () => {
-      // 1. 템플릿 버전 목록 조회
-      const versionsRes = await httpClient.get(
-        `/pdf/${pdfId}/template/versions`
-      );
-
-      const versions = versionsRes.data?.data?.versions ?? [];
-      if (!versions.length) {
-        console.error('[Viewer][DB] versions empty');
-        return;
-      }
-
-      // active 판별
-      const active = versions.find((v: any) => {
-        const flag = v.isActive ?? v.active ?? v.is_active;
-        return (
-          flag === true ||
-          flag === 'Y' ||
-          flag === 'y' ||
-          flag === 1 ||
-          flag === '1' ||
-          flag === 'true'
-        );
+    const load = async () => {
+      const metaRes = await axios.get('/api/Exam_Json_M.do', {
+        params: { TST_UNQ_KY_VAL },
+        withCredentials: true,
       });
 
-      const picked = active ?? versions[versions.length - 1];
-      if (!picked?.version) {
-        console.error('[Viewer][DB] picked.version missing');
-        return;
-      }
+      const { PDF_PATH, FRM_OVER_JSON, FRM_CONS_JSON } = metaRes.data;
+      if (!PDF_PATH) return;
 
-      console.log('[Viewer][DB] picked version =', picked.version);
-
-      // 2. 템플릿 상세 조회
-      const detailRes = await httpClient.get(
-        `/pdf/${pdfId}/template/version/${picked.version}`
-      );
-
-      const d = detailRes.data?.data ?? detailRes.data;
-
-      // 3. template 가공
-      const templateJson = d?.template
-        ? {
-          ...(d.template.doc || {}),
-          pages: d.template.pages || [],
-        }
-        : null;
-
-      const ruleJson = d?.rule ?? null;
-
-      console.log('[DB][ViewerPage] ruleJson =', ruleJson);
-      console.log('[DB][ViewerPage] treelist =', ruleJson?.treelist);
-
-      // 4. PDF 다운로드
-      try {
-        const downloadRes = await httpClient.get(`/pdf/${pdfId}/download`, {
+      if (isProd) {
+        // 서버: upload 직접 접근
+        // const res = await fetch(PDF_PATH);
+        // blob = await res.blob();
+        await wsRef.current?.loadPdfFromUrl?.(PDF_PATH);
+      } else {
+        // ✅ 로컬에서만 proxy 사용
+        const pdfRes = await axios.get('/proxy/pdf', {
+          params: { path: PDF_PATH },
           responseType: 'blob',
         });
 
-        const blob: Blob = downloadRes.data;
-        const file = new File([blob], `pdf-${pdfId}.pdf`, {
+        const file = new File([pdfRes.data], 'viewer.pdf', {
           type: 'application/pdf',
         });
 
-        const objectUrl = URL.createObjectURL(blob);
-
-        setPdfFile(file);
-        setCurrentFile(file.name);
-        setFileSize(`${(file.size / 1024 / 1024).toFixed(2)} MB`);
-        setFileUrl(objectUrl);
-
-        console.log('[Viewer][PDF] blob loaded:', blob.size);
-      } catch (e) {
-        console.error('[Viewer][PDF] download failed', e);
-        return;
+        wsRef.current?.loadPdfFile(file);
       }
 
-      // 5. template 반영
-      if (templateJson) {
+      if (FRM_OVER_JSON) {
+        const parsed = JSON.parse(FRM_OVER_JSON);
+
+        const templateJson = {
+          ...(parsed.doc || {}),
+          pages: parsed.pages || [],
+        };
+
         const json = templateJson as TemplateDoc;
         setTemplateDoc(json);
         setVPages(json.pages || []);
@@ -223,11 +185,12 @@ export function ViewerPage() {
         setOverlaysByPage(map);
       }
 
-      // 6. rule 반영 (파일/DB 공용)
-      if (ruleJson) {
-        applyRuleJsonObject(ruleJson);
+      if (FRM_CONS_JSON) {
+        applyRuleJsonObject(JSON.parse(FRM_CONS_JSON));
       }
-    })().catch(err => {
+    };
+
+    load().catch(err => {
       console.error('[Viewer][DB] load failed', err);
     });
   }, []);
@@ -274,41 +237,6 @@ export function ViewerPage() {
     };
     reader.readAsText(file, 'utf-8');
   };
-
-  /*const handlePickConstraintJson = (file: File) => {
-    const reader = new FileReader();
-
-    reader.onload = () => {
-      try {
-        const text = String(reader.result || '');
-        const obj = JSON.parse(text);
-
-        // ① 템플릿 JSON처럼 보이는 경우 차단
-        if (obj?.pages?.[0]?.components?.[0]?.type) {
-          alert(
-            '이 JSON은 "템플릿 JSON"으로 보입니다.\nRule JSON만 불러올 수 있습니다.'
-          );
-          return;
-        }
-
-        // ② 기본 구조 검사
-        if (!obj || !Array.isArray(obj.pages)) {
-          alert('올바른 Rule JSON 형식이 아닙니다.\n(pages 배열이 없습니다)');
-          return;
-        }
-
-        if (!obj.docId) obj.docId = 'UNKNOWN';
-
-        setConstraintDoc(obj);
-        alert('Rule JSON이 성공적으로 로드되었습니다.');
-      } catch (err) {
-        console.error(err);
-        alert('Rule JSON 파싱 실패');
-      }
-    };
-
-    reader.readAsText(file, 'utf-8');
-  };*/
 
   useLayoutEffect(() => {
     recalcScale();
@@ -782,6 +710,8 @@ export function ViewerPage() {
     <BaseLayout>
       <div ref={headerRef}>
         <ViewerHeader
+          isDbMode={isDbMode}
+          hasPdf={hasPdf}
           onZoomIn={handleZoomIn}
           onZoomOut={handleZoomOut}
           zoomLevel={zoomLevel}

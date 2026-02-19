@@ -4,6 +4,8 @@ import { Button } from '../ui/button.tsx';
 import { useState } from 'react';
 
 interface ViewerHeaderProps {
+  isDbMode: boolean;
+  hasPdf: boolean;
   onZoomIn?: () => void;
   onZoomOut?: () => void;
   onRotate?: () => void;
@@ -18,6 +20,9 @@ interface ViewerHeaderProps {
 }
 
 export function ViewerHeader({
+  isDbMode = false,
+  hasPdf = false,
+
   onZoomIn,
   onZoomOut,
   // onRotate,
@@ -31,6 +36,7 @@ export function ViewerHeader({
   onPickConstraintJson,
 }: ViewerHeaderProps) {
   const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
+  const pdfReady = isDbMode ? hasPdf : hasPdfLoaded;
 
   const pickPdf = () => {
     const input = document.createElement('input');
@@ -88,43 +94,49 @@ export function ViewerHeader({
     >
       {/* 왼쪽 - 파일 버튼 */}
       <div className="flex items-center gap-2">
-        <Button
-          onClick={pickPdf}
-          variant="ghost"
-          size="sm"
-          className="bg-white/20 hover:bg-white/30 text-xs px-3 py-1 rounded-lg"
-        >
-          PDF 불러오기
-        </Button>
-        <Button
-          onClick={pickJson}
-          variant="ghost"
-          size="sm"
-          className={`text-xs px-3 py-1 rounded-lg ${
-            hasPdfLoaded
-              ? 'bg-white/20 hover:bg-white/30'
-              : 'bg-white/10 opacity-40 cursor-not-allowed'
-          }`}
-          disabled={!hasPdfLoaded}
-        >
-          JSON 불러오기
-        </Button>
-        <Button
-          onClick={pickConstraintJson}
-          variant="ghost"
-          size="sm"
-          className={`text-xs px-3 py-1 rounded-lg ${
-            hasPdfLoaded
-              ? 'bg-white/20 hover:bg-white/30'
-              : 'bg-white/10 opacity-40 cursor-not-allowed'
-          }`}
-          disabled={!hasPdfLoaded}
-          title={
-            hasPdfLoaded ? 'Rule JSON 불러오기' : '먼저 PDF를 불러와야 합니다'
-          }
-        >
-          Rule 불러오기
-        </Button>
+        {!isDbMode && (
+          <>
+            <Button
+              onClick={pickPdf}
+              variant="ghost"
+              size="sm"
+              className="bg-white/20 hover:bg-white/30 text-xs px-3 py-1 rounded-lg"
+            >
+              PDF 불러오기
+            </Button>
+            <Button
+              onClick={pickJson}
+              variant="ghost"
+              size="sm"
+              className={`text-xs px-3 py-1 rounded-lg ${
+                hasPdfLoaded
+                  ? 'bg-white/20 hover:bg-white/30'
+                  : 'bg-white/10 opacity-40 cursor-not-allowed'
+              }`}
+              disabled={!hasPdfLoaded}
+            >
+              JSON 불러오기
+            </Button>
+            <Button
+              onClick={pickConstraintJson}
+              variant="ghost"
+              size="sm"
+              className={`text-xs px-3 py-1 rounded-lg ${
+                hasPdfLoaded
+                  ? 'bg-white/20 hover:bg-white/30'
+                  : 'bg-white/10 opacity-40 cursor-not-allowed'
+              }`}
+              disabled={!hasPdfLoaded}
+              title={
+                hasPdfLoaded
+                  ? 'Rule JSON 불러오기'
+                  : '먼저 PDF를 불러와야 합니다'
+              }
+            >
+              Rule 불러오기
+            </Button>
+          </>
+        )}
       </div>
 
       {/* 오른쪽 - 뷰어 제어 + 저장 */}
@@ -153,34 +165,36 @@ export function ViewerHeader({
           <Download className="h-4 w-4" />
         </Button>*/}
 
-        {/* 구분선 */}
         <div className="w-px h-6 bg-white/20 mx-2" />
 
         {/* v1 스타일: 값 JSON / PDF 저장 */}
-        <Button
-          onClick={onSaveJsonWithValues}
-          variant="ghost"
-          size="sm"
-          className={`text-xs px-3 py-1 rounded-lg ${
-            hasPdfLoaded
-              ? 'bg-white/20 hover:bg-white/30'
-              : 'bg-white/10 opacity-40 cursor-not-allowed'
-          }`}
-          disabled={!hasPdfLoaded}
-          title="현재 값 포함 JSON 저장"
-        >
-          값 JSON
-        </Button>
+        {!isDbMode && (
+          <Button
+            onClick={onSaveJsonWithValues}
+            variant="ghost"
+            size="sm"
+            className={`text-xs px-3 py-1 rounded-lg ${
+              pdfReady
+                ? 'bg-white/20 hover:bg-white/30'
+                : 'bg-white/10 opacity-40 cursor-not-allowed'
+            }`}
+            disabled={!pdfReady}
+            title="현재 값 포함 JSON 저장"
+          >
+            값 JSON
+          </Button>
+        )}
+
         <Button
           onClick={onSavePdf}
           variant="ghost"
           size="sm"
           className={`text-xs px-3 py-1 rounded-lg ${
-            hasPdfLoaded
+            pdfReady
               ? 'bg-white/20 hover:bg-white/30'
               : 'bg-white/10 opacity-40 cursor-not-allowed'
           }`}
-          disabled={!hasPdfLoaded}
+          disabled={!pdfReady}
           title="서식화된 PDF 저장"
         >
           PDF 저장

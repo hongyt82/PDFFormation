@@ -146,13 +146,24 @@ export default defineConfig(({ mode }) => {
                 }
             }
         },
-        server: {
-            host: bindHost,
-            port: port || 5173,
-            strictPort: true, // don't auto-pick another port; fail if in use
-            proxy: devProxy,
+      server: {
+        host: bindHost,
+        port: port || 4006,
+        strictPort: true,
+        proxy: {
+          "/api": {
+            target: "http://localhost:8080",
+            changeOrigin: true,
+            rewrite: (path) => path.replace(/^\/api/, ""),
+          },
+          "/proxy": {
+            target: "http://localhost:8080",
+            changeOrigin: true,
+          },
         },
-        preview: {
+      },
+
+      preview: {
             host: bindHost,
             port: port || 5173,
             strictPort: true,

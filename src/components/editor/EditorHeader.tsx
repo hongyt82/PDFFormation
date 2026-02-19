@@ -39,10 +39,13 @@ interface EditorHeaderProps {
   isPersistEnabled?: boolean;
   onTogglePersist?: () => void;
 
+  onSaveFormJson?: () => void; // 새로운 버전 서식 생성
+
   // 템플릿/파일 액션
   onSaveTemplate?: () => void;
   onSaveTemplateAs?: () => void; // JSON 다른 이름 저장
   onLoadTemplate?: (file: File) => void;
+
   onImportPdf?: (file: File) => void;
 
   // 정렬/분배/크기/초기화 액션
@@ -87,6 +90,7 @@ export function EditorHeader({
   totalPages = 0,
   isPersistEnabled = true,
   onTogglePersist,
+  onSaveFormJson,
   onSaveTemplate,
   onSaveTemplateAs,
   onLoadTemplate,
@@ -120,6 +124,15 @@ export function EditorHeader({
 
   // 정렬/간격/크기 패널 접기/펼치기
   const [showAdvanced, setShowAdvanced] = useState(true);
+
+  const handleSaveFormJson = () => {
+    if (!hasPdfLoaded) {
+      alert('먼저 PDF와 템플릿을 로드한 뒤 저장할 수 있습니다.');
+      return;
+    }
+    console.log('💾 [EditorHeader] 새로운 버전 서식 생성');
+    onSaveFormJson?.();
+  };
 
   // ==========================
   // 파일 선택 헬퍼
@@ -281,94 +294,120 @@ export function EditorHeader({
       <div className="flex items-center justify-between gap-3">
         {/* 파일 관련 그룹 */}
         <div className="flex items-center space-x-2 bg-white/5 rounded-xl px-2 py-1">
-          {onImportPdf && (
+          {!onImportPdf && (
             <Button
               variant="ghost"
               size="sm"
               className="px-3 py-1 text-xs rounded-lg bg-sky-500/70 hover:bg-sky-400 text-white"
-              onClick={pickPdfFile}
-              title="PDF 파일 불러오기"
+              onClick={handleSaveFormJson}
+              disabled={!hasPdfLoaded}
+              title={
+                hasPdfLoaded
+                  ? '새로운 버전으로 서식 생성 (버전 증가)'
+                  : '먼저 PDF/템플릿을 불러와야 합니다'
+              }
             >
-              PDF 불러오기
+              서식 생성
             </Button>
           )}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10"
-            onClick={handleSetDocKey}
-            title="문서 키 설정"
-          >
-            문서키: {docKey}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
-            onClick={pickJsonFile}
-            disabled={!hasPdfLoaded}
-            title={
-              hasPdfLoaded
-                ? 'JSON 템플릿 불러오기'
-                : '먼저 PDF를 불러와야 합니다'
-            }
-          >
-            JSON 불러오기
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
-            onClick={handleSaveTemplate}
-            disabled={!hasPdfLoaded}
-            title={
-              hasPdfLoaded
-                ? '현재 템플릿 JSON 저장'
-                : '먼저 PDF/템플릿을 불러와야 합니다'
-            }
-          >
-            JSON 저장
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
-            onClick={handleSaveTemplateAs}
-            disabled={!hasPdfLoaded}
-            title={
-              hasPdfLoaded
-                ? '현재 템플릿 JSON 다른 이름으로 저장'
-                : '먼저 PDF/템플릿을 불러와야 합니다'
-            }
-          >
-            JSON 다른이름 저장
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
-            onClick={pickConstraintJsonFile}
-            disabled={!hasPdfLoaded}
-            title={
-              hasPdfLoaded ? 'Rule JSON 불러오기' : '먼저 PDF를 불러와야 합니다'
-            }
-          >
-            Rule 불러오기
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
-            onClick={onSaveConstraintJson}
-            disabled={!hasPdfLoaded}
-            title={
-              hasPdfLoaded
-                ? '현재 Rule 조건을 JSON 파일로 저장'
-                : '먼저 PDF를 불러와야 합니다'
-            }
-          >
-            Rule 저장(다른 이름)
-          </Button>
+          {onImportPdf && (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-3 py-1 text-xs rounded-lg bg-sky-500/70 hover:bg-sky-400 text-white"
+                onClick={pickPdfFile}
+                title="PDF 파일 불러오기"
+              >
+                PDF 불러오기
+              </Button>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-3 py-1 text-xs rounded-lg hover:bg-white/10"
+                onClick={handleSetDocKey}
+                title="문서 키 설정"
+              >
+                문서키: {docKey}
+              </Button>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
+                onClick={pickJsonFile}
+                disabled={!hasPdfLoaded}
+                title={
+                  hasPdfLoaded
+                    ? 'JSON 템플릿 불러오기'
+                    : '먼저 PDF를 불러와야 합니다'
+                }
+              >
+                JSON 불러오기
+              </Button>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
+                onClick={handleSaveTemplate}
+                disabled={!hasPdfLoaded}
+                title={
+                  hasPdfLoaded
+                    ? '현재 템플릿 JSON 저장'
+                    : '먼저 PDF/템플릿을 불러와야 합니다'
+                }
+              >
+                JSON 저장
+              </Button>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
+                onClick={handleSaveTemplateAs}
+                disabled={!hasPdfLoaded}
+                title={
+                  hasPdfLoaded
+                    ? '현재 템플릿 JSON 다른 이름으로 저장'
+                    : '먼저 PDF/템플릿을 불러와야 합니다'
+                }
+              >
+                JSON 다른이름 저장
+              </Button>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
+                onClick={pickConstraintJsonFile}
+                disabled={!hasPdfLoaded}
+                title={
+                  hasPdfLoaded
+                    ? 'Rule JSON 불러오기'
+                    : '먼저 PDF를 불러와야 합니다'
+                }
+              >
+                Rule 불러오기
+              </Button>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-3 py-1 text-xs rounded-lg hover:bg-white/10 disabled:opacity-40"
+                onClick={onSaveConstraintJson}
+                disabled={!hasPdfLoaded}
+                title={
+                  hasPdfLoaded
+                    ? '현재 Rule 조건을 JSON 파일로 저장'
+                    : '먼저 PDF를 불러와야 합니다'
+                }
+              >
+                Rule 저장(다른 이름)
+              </Button>
+            </>
+          )}
 
           {/* ✅ 체크박스 자동 배치 버튼 */}
           <Button

@@ -48,6 +48,8 @@ export interface ViewerWorkspaceProps {
 }
 
 export interface ViewerWorkspaceHandle {
+  loadPdfFile: (file: File) => void;
+  loadPdfFromUrl?: (url: string) => void;
   goPrevPage: () => void;
   goNextPage: () => void;
   goToPage: (page: number) => void;
@@ -120,6 +122,55 @@ export const ViewerWorkspace = forwardRef<
   // treelist id → overlay id[] 매핑
   const treelistToOverlayIdsRef = useRef<Map<string, string[]>>(new Map());
   const childrenMapRef = useRef<Map<string, string[]>>(new Map());
+
+  // ---------------------------------------------------------------------------
+  // PDF 로드 공통 함수 (ref / prop 공용)
+  // ---------------------------------------------------------------------------
+  const loadPdfFromArrayBuffer = async (arrayBuffer: ArrayBuffer) => {
+    const makeData = () => {
+      const copy = arrayBuffer.slice(0);
+      return new Uint8Array(copy);
+    };
+
+    const tryLoad = async (withCMap: boolean) => {
+      const data = makeData();
+      const loadingTask = (pdfjsLib as any).getDocument(
+        withCMap
+          ? {
+              data,
+              cMapUrl: '/pdfjs/cmaps/',
+              cMapPacked: true,
+            }
+          : { data }
+      );
+      const doc: PDFDocumentProxy = await loadingTask.promise;
+      setPdfDoc(doc);
+      setNumPages(doc.numPages);
+      setCurrentPage(1);
+      setPageBoxByPage({});
+    };
+
+    try {
+      await tryLoad(true);
+    } catch {
+      await tryLoad(false);
+    }
+  };
+
+  const loadPdfFromUrl = async (url: string) => {
+    const res = await fetch(url);
+    if (!res.ok) {
+      console.error('[ViewerWorkspace] loadPdfFromUrl failed:', url);
+      return;
+    }
+    const arrayBuffer = await res.arrayBuffer();
+    await loadPdfFromArrayBuffer(arrayBuffer);
+  };
+
+  const loadPdfFile = async (file: File) => {
+    const arrayBuffer = await file.arrayBuffer();
+    await loadPdfFromArrayBuffer(arrayBuffer);
+  };
 
   /**
    * ✅ (핵심) treelistId(rule.id) -> overlayId(o.id) 매핑 구축
@@ -680,6 +731,9 @@ export const ViewerWorkspace = forwardRef<
     goNextPage,
     goToPage,
     getPageInfo,
+
+    loadPdfFromUrl,
+    loadPdfFile,
 
     getAllCircleSlashItems: () =>
       overlays

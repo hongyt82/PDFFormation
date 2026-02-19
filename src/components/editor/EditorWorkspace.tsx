@@ -16,6 +16,7 @@ import { saveAs } from 'file-saver';
 import { detectGlyphBoxesInPdf } from '../../lib/pdfGlyphBoxDetector';
 import { detectTextPatternBoxesInPdf } from '../../lib/pdfTextPatternBoxDetector';
 import { BASE_PAGE_WIDTH, BASE_PAGE_HEIGHT } from '../../constants/pageSize';
+import axios from 'axios';
 
 // -----------------------------------------------------------------------------
 // 타입 정의
@@ -95,9 +96,11 @@ export interface EditorWorkspaceProps {
 export interface EditorWorkspaceHandle {
   // 파일/JSON
   loadPdfFile: (file: File) => void;
+  loadPdfFromUrl?: (url: string) => void;
   restoreFromJson: (file: File) => Promise<void>;
   downloadJson: () => void;
   downloadJsonAs: () => void;
+  downloadJsonCreate: () => void; // 새로운 버전 서식 생성 (createNewVersion: true)
   changeDocKey: () => void;
 
   // 컴포넌트 조작
@@ -151,6 +154,7 @@ export const EditorWorkspace = forwardRef<
   EditorWorkspaceProps
 >((props, ref) => {
   const {
+    constraints,
     onPageInfoChange,
     docId,
     isOverlayVisible = true,
@@ -621,6 +625,66 @@ export const EditorWorkspace = forwardRef<
   };
 
   // ===== JSON 저장/복원 =====
+  const buildTemplateJson = () => {
+    if (!pdfDoc) return null;
+
+    const out: any = {
+      doc: {
+        id: '',
+        publishId: '',
+        name: '',
+        doc_type: '',
+      },
+      pages: [] as any[],
+    };
+
+    for (let p = 1; p <= numPages; p++) {
+      const items = overlays.filter(o => o.page === p);
+      const PB = pageBoxByPage[p] || { w: FIXED_W, h: FIXED_H };
+      out.pages.push({
+        page: p,
+        pdfPageNo: p,
+        width: PB.w,
+        height: PB.h,
+        isChange: items.length > 0 ? 'Y' : 'N',
+        components: items.map(o => ({
+          id: o.id,
+          type: o.type,
+          x: Math.round(o.xPct * PB.w),
+          y: Math.round(o.yPct * PB.h),
+          width: Math.round(o.wPct * PB.w),
+          height: Math.round(o.hPct * PB.h),
+          xPct: o.xPct,
+          yPct: o.yPct,
+          wPct: o.wPct,
+          hPct: o.hPct,
+          value: o.value ?? '',
+        })),
+      });
+    }
+
+    return out;
+  };
+
+  // Rule(JSON) 생성 함수
+  const buildRuleJson = () => {
+    if (!constraints) {
+      return { pages: [] };
+    }
+
+    const hasRule =
+      Array.isArray(constraints.pages) &&
+      constraints.pages.some(
+        (p: any) => Array.isArray(p.components) && p.components.length > 0
+      );
+
+    if (!hasRule) {
+      return { pages: [] };
+    }
+
+    // 그대로 서버에 저장
+    return constraints;
+  };
 
   const buildJson = () => {
     if (!pdfDoc) return null;
@@ -704,6 +768,75 @@ export const EditorWorkspace = forwardRef<
       type: 'application/json',
     });
     saveAs(blob, fileName);
+  };
+
+  // 저장 (없으면 생성, 있으면 수정)
+  const downloadJsonCreate = async () => {
+    // Overlay(JSON)
+    const templateJson = buildTemplateJson();
+
+    // Constraint(JSON)
+    const ruleJson = buildRuleJson();
+
+    console.log('downloadJsonCreate = templateJson =', templateJson);
+    console.log('downloadJsonCreate = ruleJson =', ruleJson);
+
+    if (!templateJson) return;
+
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const FRM_UNQ_KY_VAL = urlParams.get('FRM_UNQ_KY_VAL');
+
+      if (!FRM_UNQ_KY_VAL) {
+        alert('서식 키가 없습니다. PDF를 먼저 불러온 후 저장해주세요.');
+        return;
+      }
+
+      console.log(
+        `[EditorWorkspace] API Request: POST /FormJsonSave_M.do (FRM_UNQ_KY_VAL=${FRM_UNQ_KY_VAL})`
+      );
+
+      // 🔑 핵심: form-urlencoded 로 변환
+      const formParams = new URLSearchParams();
+      formParams.append('FRM_UNQ_KY_VAL', FRM_UNQ_KY_VAL);
+      formParams.append('FRM_OVER_JSON', JSON.stringify(templateJson));
+      formParams.append('FRM_CONS_JSON', JSON.stringify(ruleJson));
+
+      console.log('SAVE PAYLOAD', {
+        FRM_UNQ_KY_VAL,
+        FRM_OVER_JSON: JSON.stringify(templateJson).length,
+        FRM_CONS_JSON: JSON.stringify(ruleJson).length,
+      });
+
+      const API_BASE = import.meta.env.PROD ? '' : '/api';
+
+      const response = await axios.post(
+        `${API_BASE}/FormJsonSave_M.do`,
+        formParams,
+        {
+          withCredentials: true,
+          timeout: 30000,
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+        }
+      );
+
+      console.log('[EditorWorkspace] Form JSON saved:', response.data);
+      const message = response.data?.resultMsg || '서식이 저장되었습니다.';
+      alert(`✅ ${message}`);
+    } catch (error: any) {
+      console.error('[EditorWorkspace] Form save error:', error);
+
+      const errorMessage =
+        error.response?.data?.error || error.message || '알 수 없는 오류';
+
+      if (error.code === 'ECONNABORTED') {
+        alert(`저장 중 타임아웃이 발생했습니다.\n\n잠시 후 다시 시도해주세요.`);
+      } else {
+        alert(`저장 중 오류가 발생했습니다.\n\n${errorMessage}`);
+      }
+    }
   };
 
   const restoreFromJson = async (jf: File) => {
@@ -1548,16 +1681,32 @@ export const EditorWorkspace = forwardRef<
 
   // ===== ref 노출 (useImperativeHandle) =====
 
+  const _loadPdfFile = (f: File) => {
+    setFile(f);
+    setOverlays([]);
+    setSelected([]);
+    clearHistory();
+  };
+
   useImperativeHandle(ref, () => ({
-    loadPdfFile: (f: File) => {
-      setFile(f);
-      setOverlays([]);
-      setSelected([]);
-      clearHistory();
+    // 기존 파일 로드
+    loadPdfFile: _loadPdfFile,
+
+    // URL 로드 (서버/로컬 분기용)
+    loadPdfFromUrl: async (url: string) => {
+      const res = await fetch(url);
+      const blob = await res.blob();
+
+      const file = new File([blob], 'form.pdf', {
+        type: 'application/pdf',
+      });
+
+      _loadPdfFile(file);
     },
     restoreFromJson,
     downloadJson,
     downloadJsonAs,
+    downloadJsonCreate,
     changeDocKey,
     addOverlay,
     clearPage,

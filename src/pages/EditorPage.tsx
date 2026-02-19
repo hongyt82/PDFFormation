@@ -1,5 +1,11 @@
 // src/pages/EditorPage.tsx
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useEffect,
+} from 'react';
 import { BaseLayout } from '../components/layout/BaseLayout';
 import { EditorHeader } from '../components/editor/EditorHeader';
 import type { ToolCategory } from '../components/editor/EditorHeader';
@@ -19,7 +25,8 @@ import { saveAs } from 'file-saver';
 import { ConstraintEditorPanel } from '../components/editor/ConstraintEditorPanel';
 import { ConstraintRuleListPanel } from '../components/editor/ConstraintRuleListPanel';
 import { TreeListEditorPanel } from '../components/editor/TreeListEditorPanel';
-import { useSearchParams } from 'react-router-dom';
+// import { useSearchParams } from 'react-router-dom';
+import axios from 'axios';
 
 // V1 과 동일한 A4 비율 기준
 const DESIGN_RATIO = PDF_BOUNDARY.height / PDF_BOUNDARY.width; // 736/520
@@ -91,6 +98,9 @@ export function EditorPage() {
     total: 0,
   });
 
+  // PDF 로드 완료 상태 (총 페이지가 0보다 크면 PDF가 로드된 것으로 간주)
+  const hasPdfLoaded = pageInfo.total > 0;
+
   const [isRuleListOpen, setIsRuleListOpen] = useState(false);
 
   const [isTreeEditorOpen, setIsTreeEditorOpen] = useState(false);
@@ -98,9 +108,66 @@ export function EditorPage() {
     'create'
   );
 
-  const [searchParams] = useSearchParams();
-  const docId = searchParams.get('docId') ?? undefined;
-  const [hasPdfLoaded, setHasPdfLoaded] = useState(false);
+  // const [searchParams] = useSearchParams();
+  // const docId = searchParams.get('docId') ?? undefined;
+
+  const params = new URLSearchParams(window.location.search);
+  const FRM_UNQ_KY_VAL = params.get('FRM_UNQ_KY_VAL');
+  const isDbMode = !!FRM_UNQ_KY_VAL;
+
+  useEffect(() => {
+    if (!FRM_UNQ_KY_VAL) return;
+    if (pageInfo.total > 0) return;
+
+    const load = async () => {
+      const metaRes = await axios.get('/api/Form_Json_M.do', {
+        params: { FRM_UNQ_KY_VAL },
+        withCredentials: true,
+      });
+
+      const { PDF_PATH, FRM_OVER_JSON, FRM_CONS_JSON } = metaRes.data;
+      if (!PDF_PATH) return;
+
+      const isProd = import.meta.env.PROD;
+
+      if (isProd) {
+        // 서버: 정적 리소스 직접 로딩
+        await wsRef.current?.loadPdfFromUrl?.(PDF_PATH);
+      } else {
+        // 로컬: proxy 사용
+        const pdfRes = await axios.get('/proxy/pdf', {
+          params: { path: PDF_PATH },
+          responseType: 'blob',
+        });
+
+        const file = new File([pdfRes.data], 'form.pdf', {
+          type: 'application/pdf',
+        });
+
+        wsRef.current?.loadPdfFile(file);
+      }
+
+      // Constraint
+      if (FRM_CONS_JSON) {
+        setConstraintDoc(JSON.parse(FRM_CONS_JSON));
+      }
+
+      // Overlay (PDF 이후)
+      if (FRM_OVER_JSON) {
+        const overlayFile = new File([FRM_OVER_JSON], 'overlay.json', {
+          type: 'application/json',
+        });
+
+        setTimeout(() => {
+          wsRef.current?.restoreFromJson(overlayFile);
+        }, 300);
+      }
+    };
+
+    load().catch(err => {
+      console.error('[Editor][DB] load failed', err);
+    });
+  }, [pageInfo.total]);
 
   // ===== 스케일 계산 (V1 방식 + 줌 반영) =====
   const recalcScale = useCallback(() => {
@@ -383,6 +450,7 @@ export function EditorPage() {
           totalPages={pageInfo.total}
           isPersistEnabled={isPersistEnabled}
           onTogglePersist={handleTogglePersist}
+          hasPdfLoaded={hasPdfLoaded}
           onSaveTemplate={() => wsRef.current?.downloadJson()}
           onSaveTemplateAs={() => wsRef.current?.downloadJsonAs()}
           onLoadTemplate={file => {
@@ -392,7 +460,7 @@ export function EditorPage() {
             }
           }}
           onImportPdf={
-            docId
+            isDbMode
               ? undefined
               : file => {
                   console.log(
@@ -402,6 +470,7 @@ export function EditorPage() {
                   wsRef.current?.loadPdfFile(file);
                 }
           }
+          onSaveFormJson={() => wsRef.current?.downloadJsonCreate()}
           // 정렬/간격/크기/초기화
           onAlignLeft={handleAlignLeft}
           onAlignHCenter={handleAlignHCenter}
@@ -440,7 +509,6 @@ export function EditorPage() {
             setTreeEditorMode('edit');
             setIsTreeEditorOpen(true);
           }}
-          hasPdfLoaded={hasPdfLoaded}
         />
       </div>
 
@@ -478,7 +546,7 @@ export function EditorPage() {
             >
               <EditorWorkspace
                 ref={wsRef}
-                docId={docId}
+                // docId={docId}
                 isOverlayVisible={isOverlayVisible}
                 onPageInfoChange={handlePageInfoChange}
                 scale={pageScale}
@@ -505,7 +573,7 @@ export function EditorPage() {
 
                   setConstraintEditorText(formatConstraintJson(rule));
                 }}
-                onPdfLoadedChange={setHasPdfLoaded}
+                // onPdfLoadedChange={setHasPdfLoaded}
               />
             </div>
           </div>
